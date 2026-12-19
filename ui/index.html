@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>Unison</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#fff;--bg2:#f5f5f5;--bg3:#ebebeb;--ink:#0a0a0a;--mute:#737373;--line:#e4e4e4;--ring:rgba(10,10,10,.18);--mono:ui-monospace,"SF Mono",Menlo,monospace}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--bg:#000;--bg2:#111;--bg3:#1c1c1c;--ink:#fff;--mute:#8c8c8c;--line:#262626;--ring:rgba(255,255,255,.22)}}
+:root[data-theme=dark]{--bg:#000;--bg2:#111;--bg3:#1c1c1c;--ink:#fff;--mute:#8c8c8c;--line:#262626;--ring:rgba(255,255,255,.22)}
+:root[data-theme=light]{--bg:#fff;--bg2:#f5f5f5;--bg3:#ebebeb;--ink:#0a0a0a;--mute:#737373;--line:#e4e4e4;--ring:rgba(10,10,10,.18)}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;background:var(--bg);color:var(--ink);display:flex;-webkit-user-select:none;overflow:hidden}
+textarea,input[type=text],pre{-webkit-user-select:text}
+::selection{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+input[type=checkbox]{accent-color:var(--ink)}
+/* rail */
+#rail{width:236px;flex:none;background:var(--bg2);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:18px 12px 12px}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px;font-size:17px;font-weight:700;letter-spacing:-.03em}
+.brand svg{width:24px;height:24px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:7px;cursor:pointer;color:var(--mute);font-weight:550}
+.nav button:hover{background:var(--bg3);color:var(--ink)}.nav button.on{background:var(--ink);color:var(--bg)}
+.nav button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.nav .n{margin-left:auto;font-size:11.5px;font-family:var(--mono);opacity:.8}
+.nav svg{width:16px;height:16px;flex:none}
+.rail-sp{flex:1}
+.status{padding:10px;border:1px solid var(--line);border-radius:9px;margin-bottom:10px;background:var(--bg)}
+.status b{display:flex;align-items:center;gap:7px;font-size:12.5px}.status small{color:var(--mute);display:block;margin-top:2px;font-size:11.5px}
+.status button{all:unset;cursor:pointer;display:block;width:100%}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ink);flex:none}.dot.hollow{background:transparent;border:2px solid var(--ink)}
+.kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--mute)}
+/* controls */
+button.b{font:inherit;font-weight:550;border:1px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:7px;padding:6px 13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button.b:hover{background:var(--bg3)}button.b.pri{background:var(--ink);color:var(--bg)}button.b.pri:hover{opacity:.85}
+button.b.ghost{border-color:var(--line);font-weight:500}button.b.ghost:hover{border-color:var(--ink)}
+button.b.sm{padding:2px 9px;font-size:12px}button.b:disabled{opacity:.35;cursor:default}
+input[type=text],textarea,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:7px 10px;width:100%}
+input[type=text]:focus,textarea:focus,select:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 3px var(--ring)}
+textarea{font:12.5px/1.6 var(--mono);resize:none;flex:1;tab-size:2}select{width:auto}
+.sw{position:relative;width:34px;height:20px;flex:none;display:inline-block}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
+.sw span{position:absolute;inset:0;border:1.5px solid var(--ink);border-radius:20px;transition:.15s;background:var(--bg)}
+.sw span:after{content:"";position:absolute;left:3px;top:3px;width:11px;height:11px;border-radius:50%;background:var(--ink);transition:.15s}
+.sw input:checked+span{background:var(--ink)}.sw input:checked+span:after{left:17px;background:var(--bg)}
+.sw input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}.sw input:disabled{cursor:default}.sw input:disabled+span{opacity:.3}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px}
+.seg button{all:unset;cursor:pointer;padding:3px 11px;border-radius:6px;font-size:12.5px;font-weight:550;color:var(--mute)}
+.seg button.on{background:var(--ink);color:var(--bg)}.seg button:focus-visible{outline:2px solid var(--ink)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:550;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.chip.inv{background:var(--ink);color:var(--bg);border-color:var(--ink)}.chip.ok{color:var(--ink);border-color:var(--ink)}
+.mono{font-family:var(--mono)}.mute{color:var(--mute)}.sp{flex:1}.row{display:flex;align-items:center;gap:8px}.wrap{flex-wrap:wrap}
+code{font:12px var(--mono);background:var(--bg3);padding:1px 5px;border-radius:4px}
+/* layout */
+#view{flex:1;display:flex;min-width:0;min-height:0}
+.col{width:340px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.col .head{padding:16px 14px 10px;display:flex;flex-direction:column;gap:10px}
+.col h2,.page h2{margin:0;font-size:19px;letter-spacing:-.025em}
+.scroll{flex:1;overflow:auto;min-height:0}
+.items{padding:2px 8px 12px}
+.it{display:flex;gap:11px;padding:10px;border-radius:9px;cursor:pointer;border:1px solid transparent;align-items:flex-start}
+.it:hover{background:var(--bg2)}.it.on{background:var(--bg2);border-color:var(--ink)}
+.it .m{flex:1;min-width:0}.it .t{font:600 13px var(--mono);word-break:break-all}
+.it .d{color:var(--mute);font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:1px}
+.pvs{display:flex;gap:3px;margin-top:6px}
+.pv{font:600 10px var(--mono);width:17px;height:17px;border-radius:4px;display:grid;place-items:center;font-style:normal;border:1.5px solid var(--ink)}
+.pv.on{background:var(--ink);color:var(--bg)}.pv.pend{border-style:dashed}.pv.off{border-color:var(--line);color:var(--mute)}
+.rd{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--ink);flex:none;margin-top:1px;display:grid;place-items:center}.rd.on:after{content:"";width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.ed{flex:1;display:flex;flex-direction:column;gap:12px;padding:20px 26px;min-width:0;min-height:0}
+.ed .bar{display:flex;align-items:center;gap:10px}.ed h2{font:700 18px var(--mono);letter-spacing:-.02em;word-break:break-all}
+.foot{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:12px}
+.empty{margin:auto;text-align:center;max-width:360px;padding:30px;color:var(--mute)}.empty h3{color:var(--ink);margin:0 0 6px;font-size:16px}
+.page{flex:1;overflow:auto;padding:22px 30px 40px}
+.card{border:1px solid var(--line);border-radius:11px;margin-bottom:14px;overflow:hidden}
+.card>.h{display:flex;align-items:center;gap:10px;padding:11px 14px;cursor:pointer;font-weight:600}.card>.h:hover{background:var(--bg2)}
+.card>.h .n{color:var(--mute);font:12px var(--mono);font-weight:500}
+.card>.h .car{transition:.15s;display:inline-block;color:var(--mute)}.card.open>.h .car{transform:rotate(90deg)}
+.card>.b{display:none;border-top:1px solid var(--line)}.card.open>.b{display:block}
+.line{display:flex;gap:12px;padding:9px 14px;align-items:center;flex-wrap:wrap}.line+.line{border-top:1px solid var(--line)}
+.line .t{font:600 13px var(--mono);cursor:pointer;word-break:break-all}.line .t:hover{text-decoration:underline}
+.line pre{width:100%;max-height:300px;overflow:auto;white-space:pre-wrap;background:var(--bg2);border:1px solid var(--line);padding:11px;border-radius:8px;font:12px/1.55 var(--mono);margin:2px 0}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}
+.tile{border:1px solid var(--line);border-radius:11px;padding:12px 14px}.tile b{font-size:24px;letter-spacing:-.03em;display:block}.tile span{color:var(--mute);font-size:12px}
+.banner{border:1.5px solid var(--ink);border-radius:11px;padding:12px 14px;margin-bottom:14px}
+.banner .line{padding:7px 0}
+.cmp{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto;margin:4px 0;-webkit-user-select:text}
+.ptabs{display:flex;gap:6px;margin:14px 0 0;flex-wrap:wrap}
+.ptabs button{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;padding:6px 13px;border-radius:99px;border:1px solid var(--line);font-weight:600}
+.ptabs button:hover{border-color:var(--ink)}.ptabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.ptabs button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.ptabs .off{opacity:.5}
+/* modal + toast */
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;place-items:center;z-index:20}#modal.on{display:grid}
+.dlg{background:var(--bg);border:1.5px solid var(--ink);border-radius:13px;padding:20px 22px;width:min(520px,90vw);max-height:80vh;display:flex;flex-direction:column;gap:12px}
+.dlg h3{margin:0;font-size:16px;letter-spacing:-.02em}.dlg .acts{display:flex;gap:8px;justify-content:flex-end}.dlg .list{overflow:auto}
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:30;align-items:flex-end}
+.toast{background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:9px;max-width:440px;display:flex;gap:12px;align-items:flex-start;white-space:pre-line;animation:in .18s}
+.toast.err{background:var(--bg);color:var(--ink);border:1.5px solid var(--ink)}.toast button{all:unset;cursor:pointer;opacity:.6}
+@keyframes in{from{transform:translateY(6px);opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<aside id="rail"></aside><div id="view"></div><div id="modal"></div><div id="toasts"></div>
+<script>
+const invoke=window.__TAURI__.core.invoke,call=(p,b)=>invoke("api",{path:p,body:b||{}});
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const SHORT={claudeAgent:"C",antigravity:"A",opencode:"O",codex:"X"};
+const ST={missing:"da distribuire",outdated:"non aggiornata",conflict:"conflitto con una skill tua",orphan:"da rimuovere"};
+const ICON={skills:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 1.8l1.7 3.6 3.9.5-2.9 2.7.8 3.9L8 10.5l-3.5 2 .8-3.9L2.4 5.9l3.9-.5z"/></svg>',
+ prompts:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 3.5h11M2.5 7h11M2.5 10.5h6"/></svg>',
+ providers:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2" y="2.5" width="12" height="4" rx="1.2"/><rect x="2" y="9.5" width="12" height="4" rx="1.2"/></svg>'};
+const LOGO='<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="currentColor"/><path d="M6.5 8h11M6.5 12h11M6.5 16h11" stroke="var(--bg)" stroke-width="2" stroke-linecap="round"/></svg>';
+let S=null,tab="skills",selSkill=null,newSkill=false,selPrompt=null,newPrompt=false,q="",flt="all",curProv=null,PV=null,pq="",viewing={},dirty=false,busy=false,fileSel={slug:null,path:"SKILL.md"},skillFiles={slug:null,list:[]};
+const collapsed=JSON.parse(localStorage.getItem("unison.open")||"{}");
+const saveOpen=()=>localStorage.setItem("unison.open",JSON.stringify(collapsed));
+
+/* ---------- feedback ---------- */
+function toast(m,err){const el=document.createElement("div");el.className="toast"+(err?" err":"");el.innerHTML=`<span style="flex:1">${esc(m)}</span><button aria-label="Chiudi">✕</button>`;$("#toasts").append(el);const kill=()=>el.remove();el.querySelector("button").onclick=kill;if(!err)setTimeout(kill,2800)}
+function dialog(html,onMount){return new Promise(res=>{const m=$("#modal");m.innerHTML=`<div class="dlg" role="dialog" aria-modal="true">${html}</div>`;m.classList.add("on");const close=v=>{m.classList.remove("on");m.innerHTML="";document.removeEventListener("keydown",k,true);res(v)};
+ const k=e=>{if(e.key==="Escape"){e.stopPropagation();close(false)}};document.addEventListener("keydown",k,true);
+ m.onclick=e=>{if(e.target===m)close(false)};m.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>close(b.dataset.close==="1"));onMount&&onMount(m,close);(m.querySelector("[data-af]")||m.querySelector("[data-close='1']")||m.querySelector("button"))?.focus()})}
+const ask=({title,body,ok="Conferma",danger})=>dialog(`<h3>${esc(title)}</h3><div class="mute">${body}</div><div class="acts"><button class="b ghost" data-close="0" ${danger?"data-af":""}>Annulla</button><button class="b pri" data-close="1">${danger?"⚠ ":""}${esc(ok)}</button></div>`);
+async function act(path,body,ok){try{S=await call(path,body);const r=S.report;if(r&&r.skipped.length)toast(r.skipped.join("\n"),true);else if(ok)toast(ok+(r&&r.changed?` · ${r.changed} ${r.changed===1?"modifica applicata":"modifiche applicate"}`:""));render();return true}catch(e){toast(String(e),true);return false}}
+async function go(fn){if(dirty&&!await ask({title:"Modifiche non salvate",body:"Se continui andranno perse.",ok:"Scarta le modifiche",danger:true}))return;dirty=false;fn()}
+const fmtTime=t=>t?new Date(t*1000).toLocaleTimeString(LOCALE(),{hour:"2-digit",minute:"2-digit"}):null;
+
+/* ---------- shell ---------- */
+async function init(){S=await call("/api/state");applyPrefs();startGitPoll();if(S.skills.length)selSkill=S.skills[0].slug;if(S.prompts.length)selPrompt=(S.prompts.find(p=>p.active)||S.prompts[0]).id;render()}
+function render(){rail();({skills:vSkills,prompts:vPrompts,providers:vProviders,settings:vSettings})[tab]()}
+function rail(){
+ const ap=S.prompts.find(p=>p.active),n=S.diffCount,ls=fmtTime(S.lastSync);
+ const nav=[["skills","Skill",S.skills.filter(s=>s.enabled).length+"/"+S.skills.length],["prompts","System prompt",ap?"1":"—"],["providers","Provider",S.targets.filter(t=>t.active).length],["settings","Impostazioni",""]];
+ $("#rail").innerHTML=`<div class="brand">${LOGO}unison</div><nav class="nav" aria-label="Sezioni">${nav.map(([k,l,c],i)=>`<button data-go="${k}" class="${k===tab?"on":""}">${ICON[k]}${l}<span class="n">${c}</span></button>`).join("")}</nav><div class="rail-sp"></div>
+ <div class="status">${S.git&&S.git.connected?`<div class="row" style="font-size:11.5px;margin-bottom:6px"><i class="dot ${S.git.error?"hollow":""}"></i><span class="mute">Git · ${S.git.pushing?"invio in corso…":S.git.error?"errore":S.git.auto?"automatico":"manuale"}</span></div>`:""}${n?`<button data-go="providers" title="Vedi le differenze"><b><i class="dot hollow"></i>${n} ${n===1?"differenza":"differenze"}</b><small>Premi Sync per allineare${ls?` · ultimo sync ${ls}`:""}</small></button>`:`<b><i class="dot"></i>Tutto allineato</b><small>${ls?`Ultimo sync ${ls}`:"Nessun sync ancora"}</small>`}</div>
+ <button class="b pri" id="sync" style="justify-content:center">⟳ Sync <span class="kbd" style="color:inherit;border-color:currentColor;opacity:.6">⇧⌘S</span></button>`;
+}
+async function doSync(){const b=$("#sync");if(busy)return;busy=true;b.disabled=true;const ch=S.diffCount;
+ try{S=await call("/api/sync",{});const r=S.report;if(r.skipped.length)toast(r.skipped.join("\n"),true);else toast(r.changed?`Sync completato · ${r.changed} ${r.changed===1?"modifica":"modifiche"}`:"Già tutto allineato")}catch(e){toast(String(e),true)}
+ busy=false;render()}
+document.addEventListener("click",e=>{
+ const g=e.target.closest("[data-go]");if(g){go(()=>{tab=g.dataset.go;render()});return}
+ if(e.target.closest("#sync"))doSync()});
+
+/* ---------- skill ---------- */
+const TPL=s=>`---\nname: ${s||"nome-skill"}\ndescription: Quando usare questa skill (una frase chiara: i provider la leggono per decidere se attivarla)\n---\n\n# Titolo\n\nIstruzioni per l'agente…\n`;
+function pvDots(s){return `<div class="pvs">`+S.targets.filter(t=>t.active).map(t=>{const ov=s.overrides[t.id],eff=ov??s.enabled,d=t.diffs.find(x=>x.kind==="skill"&&x.slug===s.slug);
+ return `<i class="pv ${eff?(d?"pend":"on"):"off"}" title="${esc(t.label)}: ${eff?(d?(ST[d.state]||d.state):"attiva"):"non attiva"}${ov!==undefined?" (override)":""}">${SHORT[t.id]}</i>`}).join("")+(s.source?`<span class="chip" style="margin-left:6px;height:17px;padding:0 7px;font-size:10.5px">GitHub${s.modified?" · modificata":""}</span>`:"")+`</div>`}
+function skillList(){
+ const ql=q.toLowerCase(),L=S.skills.filter(s=>(flt==="all"||(flt==="on")===s.enabled)&&(!ql||(s.slug+" "+s.description).toLowerCase().includes(ql)));
+ $("#sl").innerHTML=L.map(s=>`<div class="it ${s.slug===selSkill&&!newSkill?"on":""}" data-s="${s.slug}" tabindex="0" role="button"><label class="sw" title="${s.enabled?"Disattiva ovunque":"Attiva su tutti i provider"}"><input type="checkbox" data-t="${s.slug}" ${s.enabled?"checked":""} aria-label="Attiva ${esc(s.slug)}"><span></span></label><div class="m"><div class="t">${esc(s.slug)}</div><div class="d">${esc(s.description)}</div>${pvDots(s)}</div></div>`).join("")||
+  `<div class="empty"><h3>${S.skills.length?"Nessun risultato":"Nessuna skill"}</h3>${S.skills.length?"Cambia filtro o ricerca.":"Crea la tua prima skill o importa quelle che hai già nei provider."}</div>`;
+ $$("#sl [data-s]").forEach(e=>{e.onclick=ev=>{if(ev.target.closest(".sw"))return;go(()=>{selSkill=e.dataset.s;newSkill=false;render()})};e.onkeydown=ev=>{if(ev.key==="Enter"&&ev.target===e)e.click()}});
+ $$("#sl [data-t]").forEach(e=>e.onchange=()=>act("/api/skill/toggle",{slug:e.dataset.t,enabled:e.checked},e.checked?"Skill attivata su tutti i provider":"Skill tolta da tutti i provider"));
+}
+/* finestra con contenuto sostituibile: set(html, bind) riscrive il dialogo senza chiuderlo */
+function wdialog(html,mount){dialog(html,(m,close)=>{const d=m.querySelector(".dlg");const set=(h,b)=>{d.innerHTML=h;d.querySelectorAll("[data-close]").forEach(x=>x.onclick=()=>close(x.dataset.close==="1"));b&&b(d,close);(d.querySelector("[data-af]")||d.querySelector("[data-close='1']")||d.querySelector("button"))?.focus()};mount(set,close)})}
+function openImport(){
+ const st={mode:"gh",url:"",scan:null,msg:""};
+ wdialog("",(set,close)=>{
+  const head=()=>`<h3>Importa skill</h3><div class="seg" style="align-self:flex-start">${[["gh","Da GitHub"],["prov","Dai provider"]].map(([k,l])=>`<button data-m="${k}" class="${st.mode===k?"on":""}">${l}</button>`).join("")}</div>`;
+  const tabs=d=>d.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{st.mode=b.dataset.m;draw()});
+  const draw=()=>st.mode==="gh"?drawGh():drawProv();
+  const scan=async()=>{const d=$("#modal .dlg");st.url=d.querySelector("#u").value;d.querySelector("#go").disabled=true;d.querySelector("#msg").textContent="Clono il repository… (può richiedere qualche secondo)";
+   try{st.scan=await call("/api/gh/scan",{url:st.url});st.msg=""}catch(e){st.scan=null;st.msg="⚠ "+String(e)}
+   drawGh()};
+  const drawGh=()=>{
+   if(!st.scan){set(head()+`<div class="mute">Incolla l'indirizzo di un repository GitHub o di una sua cartella (…/tree/ramo/percorso). Unison lo clona con git: funzionano anche i repository privati a cui il tuo Mac ha già accesso.</div><div class="row"><input type="text" id="u" class="mono" placeholder="https://github.com/proprietario/repo" value="${esc(st.url)}" aria-label="URL GitHub"><button class="b pri" id="go">Cerca skill</button></div><div id="msg" class="mute" style="min-height:20px">${esc(st.msg)}</div><div class="acts"><button class="b ghost" data-close="0">Chiudi</button></div>`,d=>{tabs(d);const u=d.querySelector("#u");u.focus();u.onkeydown=e=>{if(e.key==="Enter")d.querySelector("#go").click()};d.querySelector("#go").onclick=scan});return}
+   const sc=st.scan,anyScripts=sc.skills.some(x=>x.hasScripts);
+   set(head()+`<div class="mute"><b>${esc(sc.repo)}</b> · commit <code>${esc(sc.commit.slice(0,7))}</code> · ${sc.skills.length} ${sc.skills.length===1?"skill trovata":"skill trovate"}</div>`+
+    (anyScripts?`<div class="banner" style="margin:0;padding:8px 12px">⚠ Alcune skill contengono script che l'agente può eseguire. Controllali prima di attivarle: restano <b>disattivate</b> finché non le accendi tu.</div>`:"")+
+    `<div class="list">`+sc.skills.map((x,i)=>`<div class="line" style="align-items:flex-start;padding:9px 0"><input type="checkbox" data-c="${i}" ${x.problem?"disabled":"checked"} aria-label="Importa ${esc(x.slug)}" style="margin-top:7px"><div style="flex:1;min-width:0"><input type="text" class="mono" data-sl="${i}" value="${esc(x.slug)}" style="padding:3px 8px;font-weight:600" aria-label="Nome"><div class="mute" style="font-size:12px;margin-top:3px">${esc(x.description)}</div><div class="row wrap" style="margin-top:5px"><span class="chip">${x.files.length} file</span>${x.hasScripts?'<span class="chip inv">contiene script</span>':""}${x.problem?`<span class="chip inv">${esc(x.problem)}</span>`:""}${x.exists?'<span class="chip inv">nome già in uso: cambialo</span>':""}<details style="font-size:12px"><summary style="cursor:pointer" class="mute">vedi i file</summary><div class="mono mute" style="margin-top:4px">${x.files.map(f=>esc(f.path)+(f.exec?" (eseguibile)":"")).join("<br>")}</div></details></div></div></div>`).join("")+`</div>`+
+    `<div class="acts"><button class="b ghost" id="back">Altro repository</button><button class="b ghost" data-close="0">Annulla</button><button class="b pri" id="imp2">Importa selezionate</button></div>`,(d,cl)=>{
+     tabs(d);d.querySelector("#back").onclick=()=>{st.scan=null;st.msg="";drawGh()};
+     d.querySelector("#imp2").onclick=async()=>{const items=[...d.querySelectorAll("[data-c]")].filter(c=>c.checked).map(c=>({rel:sc.skills[+c.dataset.c].rel,slug:d.querySelector(`[data-sl="${c.dataset.c}"]`).value.trim()}));
+      if(!items.length){toast("Seleziona almeno una skill",true);return}
+      if(await act("/api/gh/import",{cloneId:sc.cloneId,items},`${items.length} ${items.length===1?"skill importata":"skill importate"} (disattivate)`)){selSkill=items[0].slug;newSkill=false;cl(true);render()}}})};
+  const drawProv=async()=>{
+   const c=await call("/api/import-candidates");
+   const row=x=>`<div class="line" style="padding:8px 0"><div style="flex:1;min-width:0"><div class="mono" style="font-weight:600">${esc(x.slug)} <span class="chip">${esc(x.label)}</span></div><div class="mute" style="font-size:12px">${esc(x.description)}</div></div><button class="b sm" data-i="${x.target}|${x.slug}">Importa</button></div>`;
+   set(head()+`<div class="mute">Skill che hai già nelle cartelle dei provider ma non in archivio. Vengono copiate e restano disattivate finché non le attivi.</div><div class="list">${c.length?c.map(row).join(""):'<div class="mute" style="padding:14px 0">Niente da importare.</div>'}</div><div class="acts"><button class="b pri" data-close="0">Fatto</button></div>`,d=>{
+    tabs(d);d.querySelectorAll("[data-i]").forEach(b=>b.onclick=async()=>{const[t,s]=b.dataset.i.split("|");if(await act("/api/import",{target:t,slug:s},"Importata in archivio")){b.closest(".line").remove();if(!selSkill)selSkill=s}})})};
+  draw();
+ })}
+function checkUpdates(slug){
+ wdialog(`<h3>Aggiornamenti da GitHub</h3><div class="mute">Controllo il repository…</div>`,async(set,close)=>{
+  const H=`<h3>Aggiornamenti da GitHub</h3>`,CL=`<button class="b ghost" data-close="0">Chiudi</button>`;
+  let r;try{r=await call("/api/gh/check",{slug})}catch(e){set(H+`<div>⚠ ${esc(String(e))}</div><div class="acts">${CL}</div>`);return}
+  const files=`<div class="mute" style="font-size:12px">File diversi: ${r.files.map(esc).join(", ")||"—"}</div>`;
+  if(r.state==="same")return set(H+`<div>La skill è già alla versione più recente dell'origine${r.modified?" (le tue modifiche locali restano)":""}.</div><div class="acts">${CL}</div>`);
+  if(r.state==="missing")return set(H+`<div>Questa skill non esiste più nel repository, o è stata spostata.</div><div class="acts">${CL}</div>`);
+  if(r.state==="update")return set(H+`<div>Nuova versione disponibile (commit ${esc(r.commit.slice(0,7))}). Non hai modifiche locali: l'aggiornamento è sicuro.</div>${files}<div class="acts">${CL}<button class="b pri" data-close="1">Aggiorna</button></div>`,(d,cl)=>{d.querySelector("[data-close='1']").onclick=async()=>{if(await act("/api/gh/update",{slug,cloneId:r.cloneId,force:false},"Skill aggiornata"))cl(true)}});
+  set(H+`<div><b>⚠ Hai modifiche locali e l'originale è cambiato.</b> Se sovrascrivi, le tue modifiche vengono salvate in backup.</div>${files}<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;min-height:0;overflow:auto"><div><div class="mute" style="font-size:12px">La tua SKILL.md</div><pre class="cmp">${esc(r.mine)}</pre></div><div><div class="mute" style="font-size:12px">Originale · commit ${esc(r.commit.slice(0,7))}</div><pre class="cmp">${esc(r.theirs)}</pre></div></div><div class="acts"><button class="b ghost" data-close="0" data-af>Tieni la mia versione</button><button class="b pri" data-close="1">⚠ Sovrascrivi con l'originale</button></div>`,(d,cl)=>{d.style.width="min(920px,94vw)";d.querySelector("[data-close='1']").onclick=async()=>{if(await act("/api/gh/update",{slug,cloneId:r.cloneId,force:true},"Skill aggiornata (backup delle tue modifiche salvato)"))cl(true)}});
+ })}
+function vSkills(){
+ $("#view").innerHTML=`<div class="col"><div class="head"><div class="row"><h2>Skill</h2><span class="sp"></span><button class="b ghost sm" id="imp">Importa…</button><button class="b sm" id="new">+ Nuova <span class="kbd">⌘N</span></button></div>
+ <input type="text" id="q" placeholder="Cerca  ⌘K" value="${esc(q)}" aria-label="Cerca skill"><div class="seg" role="tablist">${[["all","Tutte"],["on","Attive"],["off","Disattive"]].map(([k,l])=>`<button data-f="${k}" class="${flt===k?"on":""}">${l}</button>`).join("")}</div></div><div class="scroll"><div class="items" id="sl"></div></div></div><div class="ed" id="ed"></div>`;
+ skillList();
+ $("#q").oninput=e=>{q=e.target.value;skillList()};$("#imp").onclick=openImport;$("#new").onclick=()=>go(()=>{newSkill=true;selSkill=null;render()});
+ $$("[data-f]").forEach(b=>b.onclick=()=>{flt=b.dataset.f;vSkills()});
+ const ed=$("#ed"),cur=S.skills.find(s=>s.slug===selSkill);
+ const bind=(onSave)=>{const ta=$("#body");ta.oninput=()=>{dirty=true;$("#save").disabled=false;$("#dirty").style.visibility="visible"};$("#save").onclick=onSave;ta.onkeydown=e=>{if(e.key==="Tab"){e.preventDefault();document.execCommand("insertText",false,"  ")}}};
+ if(newSkill){ed.innerHTML=`<div class="bar"><h2>Nuova skill</h2><span class="sp"></span><button class="b ghost" id="cancel">Annulla</button><button class="b pri" id="save" disabled>Crea</button></div>
+  <input type="text" id="slug" placeholder="nome-skill  (minuscole, numeri, - e _)" aria-label="Nome" class="mono"><textarea id="body" spellcheck="false">${esc(TPL())}</textarea><div class="foot">Verrà creata disattivata: attivala con l'interruttore per distribuirla ai provider.</div>`;
+  bind(async()=>{const slug=$("#slug").value.trim();if(await act("/api/skill",{slug,isNew:true,content:$("#body").value},"Skill creata")){dirty=false;selSkill=slug;newSkill=false;render()}});
+  $("#save").disabled=false;$("#slug").focus();
+  $("#slug").oninput=e=>{dirty=true;const b=$("#body");if(b.value.startsWith("---\nname:"))b.value=b.value.replace(/^name:.*$/m,"name: "+(e.target.value||"nome-skill"))};
+  $("#cancel").onclick=()=>go(()=>{newSkill=false;selSkill=S.skills[0]?.slug;render()});
+ }else if(cur){const where=S.targets.filter(t=>t.active&&(cur.overrides[t.id]??cur.enabled)).map(t=>t.label),src=cur.source;
+  if(fileSel.slug!==cur.slug)fileSel={slug:cur.slug,path:"SKILL.md"};
+  const main=fileSel.path==="SKILL.md";
+  ed.innerHTML=`<div class="bar"><h2>${esc(cur.slug)}</h2><span id="dirty" class="chip inv" style="visibility:hidden">non salvata</span><span class="sp"></span>${main?"":'<button class="b ghost" id="delf">Elimina file</button>'}<button class="b ghost" id="del">Elimina skill</button><button class="b pri" id="save" disabled>Salva <span class="kbd" style="color:inherit;border-color:currentColor;opacity:.6">⌘S</span></button></div>
+  <div class="row wrap">${where.length?`<span class="mute">Attiva su</span>${where.map(w=>`<span class="chip ok">${esc(w)}</span>`).join("")}`:'<span class="chip">Non presente su nessun provider</span>'}${src?`<span class="sp"></span><span class="chip" title="${esc(src.url)}">GitHub · ${esc(src.repo)}@${esc((src.commit||"").slice(0,7))}</span>${cur.modified?'<span class="chip inv">modificata rispetto all\'origine</span>':""}<button class="b ghost sm" id="upd">Controlla aggiornamenti</button>`:""}</div>
+  <div class="row wrap" id="ftabs" role="tablist" aria-label="File della skill"></div>
+  <textarea id="body" spellcheck="false" aria-label="Contenuto di ${esc(fileSel.path)}">${main?esc(cur.content):""}</textarea>
+  <div class="foot"><span>${main?cur.content.split("\n").length+" righe":esc(fileSel.path)}</span><span class="sp"></span><span>Le modifiche si propagano ai provider quando salvi.</span></div>`;
+  const paintTabs=()=>{const L=skillFiles.slug===cur.slug?skillFiles.list:[];const names=["SKILL.md",...L.map(f=>f.path).filter(p=>p!=="SKILL.md")];
+   $("#ftabs").innerHTML=names.map(p=>{const f=L.find(x=>x.path===p),bin=f&&!f.text;return `<button class="b sm ${p===fileSel.path?"pri":"ghost"}" data-ft="${esc(p)}" role="tab" ${bin?'disabled title="File binario: visibile ma non modificabile"':""}>${esc(p)}${f&&f.exec?" ⚙":""}</button>`}).join("")+`<button class="b ghost sm" id="addf">+ File</button>`;
+   $$("#ftabs [data-ft]").forEach(b=>b.onclick=()=>{if(b.dataset.ft!==fileSel.path)go(()=>{fileSel={slug:cur.slug,path:b.dataset.ft};vSkills()})});
+   $("#addf").onclick=()=>go(()=>dialog(`<h3>Nuovo file</h3><div class="mute">Percorso relativo dentro la skill, per esempio <code>scripts/helper.py</code> o <code>reference.md</code>.</div><input type="text" id="np" class="mono" placeholder="scripts/helper.py" aria-label="Percorso"><div class="acts"><button class="b ghost" data-close="0">Annulla</button><button class="b pri" data-close="1">Crea</button></div>`,(m,cl)=>{const i=m.querySelector("#np");i.focus();const ok=m.querySelector("[data-close='1']");i.onkeydown=e=>{if(e.key==="Enter")ok.click()};ok.onclick=async()=>{const path=i.value.trim();if(await act("/api/skill/file/save",{slug:cur.slug,path,content:""},"File creato")){fileSel={slug:cur.slug,path};cl(true);render()}}}))};
+  paintTabs();
+  call("/api/skill/files",{slug:cur.slug}).then(l=>{skillFiles={slug:cur.slug,list:l};if(selSkill===cur.slug&&$("#ftabs"))paintTabs()}).catch(()=>{});
+  if(!main){const ta=$("#body");ta.disabled=true;call("/api/skill/file",{slug:cur.slug,path:fileSel.path}).then(r=>{ta.value=r.content;ta.disabled=false}).catch(e=>{toast(String(e),true);fileSel={slug:cur.slug,path:"SKILL.md"};vSkills()})}
+  bind(async()=>{const msg="Salvato"+(where.length?" e propagato":"");const ok=main?await act("/api/skill",{slug:cur.slug,content:$("#body").value},msg):await act("/api/skill/file/save",{slug:cur.slug,path:fileSel.path,content:$("#body").value},msg);if(ok)dirty=false});
+  if($("#upd"))$("#upd").onclick=()=>go(()=>checkUpdates(cur.slug));
+  if($("#delf"))$("#delf").onclick=async()=>{if(await ask({title:`Eliminare «${fileSel.path}»?`,body:"Il file viene rimosso dalla skill e da tutti i provider.",ok:"Elimina file",danger:true})){dirty=false;const p=fileSel.path;fileSel={slug:cur.slug,path:"SKILL.md"};await act("/api/skill/file/delete",{slug:cur.slug,path:p},"File eliminato")}};
+  $("#del").onclick=async()=>{if(await ask({title:`Eliminare «${cur.slug}»?`,body:"Verrà rimossa dall'archivio e da tutti i provider. L'azione non si può annullare.",ok:"Elimina",danger:true})){dirty=false;if(await act("/api/skill/delete",{slug:cur.slug},"Skill eliminata")){selSkill=S.skills[0]?.slug;render()}}};
+ }else ed.innerHTML=`<div class="empty"><h3>Una skill, tutti i provider</h3>Seleziona una skill, oppure creane una. L'interruttore accanto al nome la rende disponibile — o la toglie — ovunque.<br><br><button class="b pri" id="n2">+ Nuova skill</button></div>`,$("#n2").onclick=()=>$("#new").click();
+}
+
+/* ---------- prompt ---------- */
+function vPrompts(){
+ const P=S.prompts.slice().sort((a,b)=>a.name.localeCompare(b.name)),cur=S.prompts.find(p=>p.id===selPrompt),on=P.find(p=>p.active);
+ $("#view").innerHTML=`<div class="col"><div class="head"><div class="row"><h2>System prompt</h2><span class="sp"></span><button class="b sm" id="new">+ Nuovo <span class="kbd">⌘N</span></button></div><div class="mute" style="font-size:12.5px">Ne è attivo uno solo, su tutti i provider.</div></div><div class="scroll"><div class="items">`+
+ (P.map(p=>`<div class="it ${p.id===selPrompt&&!newPrompt?"on":""}" data-p="${p.id}" tabindex="0" role="button"><div class="rd ${p.active?"on":""}" data-a="${p.id}" role="radio" aria-checked="${p.active}" aria-label="Attiva ${esc(p.name)}" title="${p.active?"Attivo":"Rendi attivo"}"></div><div class="m"><div style="font-weight:650">${esc(p.name)}</div><div class="d">${esc(p.text)}</div></div></div>`).join("")||`<div class="empty"><h3>Nessun prompt</h3>Crea le istruzioni globali che vuoi dare a tutti i provider.</div>`)+
+ `</div></div><div style="padding:10px 14px;border-top:1px solid var(--line)"><button class="b ghost sm" id="none" ${on?"":"disabled"}>Nessun prompt attivo</button></div></div><div class="ed" id="ed"></div>`;
+ $("#new").onclick=()=>go(()=>{newPrompt=true;selPrompt=null;render()});
+ $("#none").onclick=()=>act("/api/prompt/activate",{id:null},"Nessun prompt attivo: rimosso da tutti i provider");
+ $$("[data-p]").forEach(e=>{e.onclick=ev=>{if(ev.target.closest("[data-a]"))return;go(()=>{selPrompt=e.dataset.p;newPrompt=false;render()})};e.onkeydown=ev=>{if(ev.key==="Enter"&&ev.target===e)e.click()}});
+ $$("[data-a]").forEach(e=>e.onclick=()=>act("/api/prompt/activate",{id:e.dataset.a},"Prompt attivato su tutti i provider"));
+ const ed=$("#ed");
+ if(newPrompt||cur){const p=cur||{name:"",text:""};
+  ed.innerHTML=`<div class="bar"><h2 style="font-family:inherit">${newPrompt?"Nuovo prompt":esc(p.name)}</h2>${p.active?'<span class="chip inv">attivo</span>':""}<span id="dirty" class="chip inv" style="visibility:hidden">modificato</span><span class="sp"></span>${newPrompt?'<button class="b ghost" id="cancel">Annulla</button>':'<button class="b ghost" id="del">Elimina</button>'}<button class="b pri" id="save" disabled>${newPrompt?"Crea":"Salva"} <span class="kbd" style="color:inherit;border-color:currentColor;opacity:.6">⌘S</span></button></div>
+  <input type="text" id="nm" placeholder="Nome del prompt" value="${esc(p.name)}" aria-label="Nome"><textarea id="body" spellcheck="false" placeholder="Testo del system prompt / istruzioni globali…" aria-label="Testo">${esc(p.text)}</textarea>
+  <div class="foot"><span>${p.text.length} caratteri</span><span class="sp"></span><span>Scritto in un blocco gestito di CLAUDE.md, GEMINI.md e AGENTS.md. Il resto dei file non viene toccato.</span></div>`;
+  const mk=()=>{dirty=true;$("#save").disabled=false;$("#dirty").style.visibility="visible"};$("#body").oninput=mk;$("#nm").oninput=mk;
+  if(newPrompt){$("#nm").focus();$("#cancel").onclick=()=>go(()=>{newPrompt=false;selPrompt=S.prompts[0]?.id;render()})}
+  $("#save").onclick=async()=>{const name=$("#nm").value;if(await act("/api/prompt",{id:cur?.id,name,text:$("#body").value},p.active?"Salvato e propagato":"Salvato")){dirty=false;if(newPrompt){selPrompt=S.prompts.find(x=>x.name===name.trim())?.id;newPrompt=false}render()}};
+  if(cur)$("#del").onclick=async()=>{if(await ask({title:`Eliminare «${cur.name}»?`,body:cur.active?"È il prompt attivo: verrà rimosso anche da tutti i provider.":"L'azione non si può annullare.",ok:"Elimina",danger:true})){dirty=false;if(await act("/api/prompt/delete",{id:cur.id},"Prompt eliminato")){selPrompt=S.prompts[0]?.id;render()}}};
+ }else ed.innerHTML=`<div class="empty"><h3>Un solo prompt, ovunque</h3>Seleziona un prompt o creane uno. Il cerchio a sinistra lo attiva su tutti i provider.</div>`;
+}
+
+/* ---------- provider ---------- */
+async function vProviders(){
+ if(!curProv||!S.targets.find(t=>t.id===curProv))curProv=(S.targets.find(t=>t.active)||S.targets[0]).id;
+ const mine=curProv;PV=await call("/api/provider",{id:mine});if(tab!=="providers"||mine!==curProv)return;
+ $("#view").innerHTML=`<div class="page" id="pg"></div>`;paintProv()}
+function sect(key,title,n,body,def){const o=collapsed[key]??def;return `<div class="card ${o?"open":""}"><div class="h" data-sec="${key}" tabindex="0" role="button" aria-expanded="${o}"><span class="car">▸</span>${title}<span class="n">${n}</span></div><div class="b">${body}</div></div>`}
+function paintProv(){
+ const t=S.targets.find(x=>x.id===curProv),po=PV.promptOverride;
+ const hub=PV.skills.filter(s=>s.kind==="hub"),viz=PV.skills.filter(s=>s.kind==="plugin"?false:s.kind==="hub"?s.effective:(s.canDisable?!s.off:true));
+ let h=`<div class="row"><h2>Provider</h2><span class="sp"></span><span class="mute" style="font-size:12px">${esc(t.label)} · ${t.detected?"cartella di configurazione trovata":"cartella non ancora presente"}</span></div>
+ <div class="ptabs" role="tablist">${S.targets.map(x=>`<button role="tab" data-pv="${x.id}" class="${x.id===curProv?"on":""} ${x.active?"":"off"}" aria-selected="${x.id===curProv}">${x.active?(x.diffs.length?'<i class="dot hollow" style="border-color:currentColor"></i>':'<i class="dot" style="background:currentColor"></i>'):'<span style="opacity:.6">○</span>'}${esc(x.label)}</button>`).join("")}</div>
+ <div class="tiles"><div class="tile"><b>${viz.length}</b><span>skill visibili</span></div><div class="tile"><b>${hub.filter(s=>s.effective).length}</b><span>distribuite da Unison</span></div><div class="tile"><b>${PV.instructions.length}</b><span>file di istruzioni</span></div><div class="tile"><b>${PV.mcp.length}</b><span>server MCP</span></div></div>`;
+ if(t.diffs.length)h+=`<div class="banner"><b>⚠ ${t.diffs.length} ${t.diffs.length===1?"differenza":"differenze"} da risolvere</b>`+t.diffs.map(d=>`<div class="line"><span class="chip inv">${d.kind==="prompt"?"prompt":d.kind==="disable"?"spegnimento":"skill"}</span><span class="mono" style="font-weight:600">${esc(d.slug)}</span><span class="mute">${ST[d.state]||d.state}</span><span class="sp"></span>${d.state==="conflict"?`<button class="b sm" data-f="${esc(d.slug)}">Sovrascrivi…</button>`:""}</div>`).join("")+`<div class="mute" style="margin-top:6px;font-size:12px">Premi Sync per risolvere tutto, tranne i conflitti che richiedono una tua decisione.</div></div>`;
+ h+=`<div class="card"><div class="line"><div style="flex:1;min-width:240px"><b>Sincronizza con Unison</b><div class="mute" style="font-size:12px">Se spento, Unison non scrive qui e ripulisce ciò che vi aveva messo.</div></div><label class="sw"><input type="checkbox" id="tg" ${t.active?"checked":""} aria-label="Sincronizza"><span></span></label></div>
+  <div class="line"><div style="flex:1;min-width:240px"><b>System prompt su questo provider</b><div class="mute" style="font-size:12px"><code>${esc(t.promptFile)}</code></div></div><select id="po" aria-label="Prompt"><option value="__g" ${po==null?"selected":""}>Segui il globale (${esc(PV.globalPrompt||"nessuno")})</option><option value="" ${po===""?"selected":""}>Nessun prompt qui</option>${S.prompts.map(p=>`<option value="${p.id}" ${po===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select></div></div>`;
+ const ql=pq.toLowerCase(),sk=PV.skills.filter(s=>!ql||(s.slug+s.description+s.source).toLowerCase().includes(ql));
+ h+=`<div class="row" style="margin:20px 0 10px"><h2 style="font-size:16px">Skill</h2><span class="sp"></span><input type="text" id="pq" placeholder="Cerca nelle skill di ${esc(t.label)}" value="${esc(pq)}" style="width:260px" aria-label="Cerca"></div><div id="skl"></div>`;
+ h+=sect("ins","Istruzioni e system prompt",PV.instructions.length,PV.instructions.length?PV.instructions.map(i=>`<div class="line"><div style="flex:1"><div class="t" data-v="${esc(i.path)}">${esc(i.label)}</div><div class="mute" style="font-size:12px">${esc(i.source)} · ${i.size} caratteri${i.hasBlock?" · contiene il blocco di Unison":""}</div></div>${viewing[i.path]!=null?`<pre>${esc(viewing[i.path])}</pre>`:""}</div>`).join(""):`<div class="line mute">Nessun file di istruzioni presente.</div>`,true);
+ h+=sect("mcp","Server MCP",PV.mcp.length,PV.mcp.length?PV.mcp.map(m=>`<div class="line"><span class="mono" style="font-weight:600">${esc(m.name)}</span><span class="mute mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">${esc(m.detail)}</span><span class="chip">${esc(m.source)}</span></div>`).join(""):`<div class="line mute">Nessuno.</div>`,false);
+ h+=`<div class="mute" style="font-size:12px;margin-top:6px">Archivio: <code>${esc(S.dataDir)}</code> · backup dei file modificati o eliminati in <code>backups/</code></div>`;
+ const pg=$("#pg"),keep=pg.scrollTop;pg.innerHTML=h;pg.scrollTop=keep;paintSkills(sk,t);
+ $$("[data-pv]").forEach(b=>b.onclick=()=>{curProv=b.dataset.pv;viewing={};vProviders()});
+ $("#tg").onchange=e=>act("/api/target",{id:t.id,active:e.target.checked},e.target.checked?"Provider incluso":"Provider escluso e ripulito");
+ $("#po").onchange=e=>act("/api/prompt/override",{target:t.id,id:e.target.value==="__g"?null:e.target.value},"Prompt aggiornato su "+t.label);
+ $("#pq").oninput=e=>{pq=e.target.value;const ql=pq.toLowerCase();paintSkills(PV.skills.filter(s=>!ql||(s.slug+s.description+s.source).toLowerCase().includes(ql)),t)};
+ $$("[data-f]").forEach(e=>e.onclick=async()=>{if(await ask({title:`Sovrascrivere «${e.dataset.f}» su ${t.label}?`,body:"Esiste già una skill tua con questo nome. L'originale viene salvata in backup.",ok:"Sovrascrivi",danger:true}))act("/api/sync",{force:[{target:t.id,slug:e.dataset.f}]},"Sovrascritta")});
+ bindCommon();
+}
+function paintSkills(sk,t){
+ const groups={};sk.forEach(s=>(groups[s.source]??=[]).push(s));
+ const rank=k=>k==="Archivio Unison"?0:k.startsWith("Cartella")?1:2;
+ const order=Object.keys(groups).sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b));
+ const forced=!!pq;
+ $("#skl").innerHTML=order.map(src=>sect("src:"+src,esc(src),groups[src].length,groups[src].map(s=>{
+  let ctl="",chips="";
+  if(s.kind==="hub"){ctl=`<label class="sw"><input type="checkbox" data-ov="${s.slug}" ${s.effective?"checked":""} ${t.active?"":"disabled"} aria-label="Attiva ${esc(s.slug)} su ${esc(t.label)}"><span></span></label>`;
+   chips=(s.override!=null?`<span class="chip ok">override${s.override!==s.global?" ★":""}</span><button class="b ghost sm" data-rs="${s.slug}">↺ segui globale</button>`:`<span class="chip">segue globale</span>`)+(s.effective&&s.state&&s.state!=="ok"?`<span class="chip inv">${ST[s.state]||s.state}</span>`:"")}
+  else if(s.kind==="local")chips=`<span class="chip">locale · non gestita</span><button class="b ghost sm" data-imp="${s.slug}">Importa in Unison</button><button class="b ghost sm" data-dl="${s.slug}">Elimina</button>`;
+  else if(s.kind==="plugin")chips=`<span class="chip">${s.off?"spento":"attivo"}</span>`;
+  else if(s.kind==="orphan")chips=`<span class="chip inv">non più in archivio · sarà rimossa al Sync</span>`;
+  else chips=`<span class="chip" title="Non c'è un'impostazione per spegnere singolarmente questa skill: si gestisce dallo strumento che la fornisce">sola lettura</span>`;
+  if(s.canDisable){ctl=`<label class="sw" title="${s.off?"Spenta su questo provider: attivala":"Attiva su questo provider: spegnila senza cancellarla"}"><input type="checkbox" data-dis="${esc(s.slug)}" ${s.off?"":"checked"} ${t.active?"":"disabled"} aria-label="Attiva ${esc(s.slug)} su ${esc(t.label)}"><span></span></label>`;if(s.off&&s.kind!=="plugin")chips=`<span class="chip inv">spenta qui</span>`+chips}
+  return `<div class="line">${ctl}<div style="flex:1;min-width:200px"><div class="t" data-v="${esc(s.path)}">${esc(s.slug)}</div><div class="mute" style="font-size:12px">${esc(s.description)}</div></div><div class="row wrap">${chips}</div>${viewing[s.path]!=null?`<pre>${esc(viewing[s.path])}</pre>`:""}</div>`}).join(""),forced||rank(src)<=1)).join("")||`<div class="mute" style="padding:12px 0">Nessuna skill.</div>`;
+ $$("#skl [data-ov]").forEach(e=>e.onchange=()=>act("/api/override",{target:t.id,slug:e.dataset.ov,enabled:e.checked},e.checked?"Attivata su "+t.label:"Tolta da "+t.label));
+ $$("#skl [data-dis]").forEach(e=>e.onchange=()=>act("/api/disable",{target:t.id,id:e.dataset.dis,disabled:!e.checked},e.checked?"Riattivata su "+t.label:"Spenta su "+t.label));
+ $$("#skl [data-rs]").forEach(e=>e.onclick=()=>act("/api/override",{target:t.id,slug:e.dataset.rs,enabled:null},"Ora segue l'impostazione globale"));
+ $$("#skl [data-imp]").forEach(e=>e.onclick=()=>act("/api/import",{target:t.id,slug:e.dataset.imp},"Importata in archivio (disattiva)"));
+ $$("#skl [data-dl]").forEach(e=>e.onclick=async()=>{if(await ask({title:`Eliminare «${e.dataset.dl}» da ${t.label}?`,body:"È una skill locale non gestita da Unison. Ne viene salvata una copia nei backup.",ok:"Elimina",danger:true}))act("/api/local/delete",{target:t.id,slug:e.dataset.dl},"Eliminata (backup salvato)")});
+ bindCommon();
+}
+function bindCommon(){
+ $$("[data-sec]").forEach(h=>{const f=()=>{const k=h.dataset.sec,c=h.parentElement;const o=!c.classList.contains("open");c.classList.toggle("open",o);h.setAttribute("aria-expanded",o);collapsed[k]=o;saveOpen()};h.onclick=f;h.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();f()}}});
+ $$("[data-v]").forEach(e=>e.onclick=async()=>{const k=e.dataset.v;if(viewing[k]!=null)delete viewing[k];else{try{viewing[k]=(await call("/api/file",{path:k})).content}catch(x){toast(String(x),true)}}const sc=$("#pg").scrollTop;paintProv();$("#pg").scrollTop=sc})}
+
+/* ---------- i18n: i testi sorgente sono in italiano, l'inglese si applica a runtime ---------- */
+let LANGV="it";const LOCALE=()=>LANGV==="it"?"it-IT":"en-US";
+const pl=(n,a,b)=>n===1?a:b;
+const EN={
+"Sezioni":"Sections","Tutto allineato":"All in sync","Nessun sync ancora":"No sync yet","Vedi le differenze":"See differences","Impostazioni":"Settings",
+"Chiudi":"Close","Annulla":"Cancel","Conferma":"Confirm","Modifiche non salvate":"Unsaved changes","Se continui andranno perse.":"If you continue they will be lost.","Scarta le modifiche":"Discard changes",
+"Già tutto allineato":"Already in sync","Cerca  ⌘K":"Search  ⌘K","Importa…":"Import…","+ Nuova":"+ New","+ Nuovo":"+ New","Cerca skill":"Search skills","Cerca":"Search",
+"Tutte":"All","Attive":"Enabled","Disattive":"Disabled","Nessun risultato":"No results","Nessuna skill":"No skills","Cambia filtro o ricerca.":"Change the filter or search.",
+"Crea la tua prima skill o importa quelle che hai già nei provider.":"Create your first skill or import the ones you already have in your providers.",
+"Disattiva ovunque":"Disable everywhere","Attiva su tutti i provider":"Enable on all providers",
+"Skill attivata su tutti i provider":"Skill enabled on all providers","Skill tolta da tutti i provider":"Skill removed from all providers",
+"Importa skill":"Import skills","Da GitHub":"From GitHub","Dai provider":"From providers",
+"Incolla l'indirizzo di un repository GitHub o di una sua cartella (…/tree/ramo/percorso). Unison lo clona con git: funzionano anche i repository privati a cui il tuo Mac ha già accesso.":"Paste the address of a GitHub repository or one of its folders (…/tree/branch/path). Unison clones it with git, so private repositories your Mac can already access work too.",
+"https://github.com/proprietario/repo":"https://github.com/owner/repo","URL GitHub":"GitHub URL","Cerca skill ":"Find skills","Chiudi ":"Close",
+"Clono il repository… (può richiedere qualche secondo)":"Cloning the repository… (may take a few seconds)",
+"⚠ Alcune skill contengono script che l'agente può eseguire. Controllali prima di attivarle: restano disattivate finché non le accendi tu.":"⚠ Some skills contain scripts the agent can run. Review them before enabling: they stay disabled until you turn them on.",
+"Nome":"Name","contiene script":"contains scripts","nome già in uso: cambialo":"name already in use: rename it","vedi i file":"show files","Altro repository":"Another repository","Importa selezionate":"Import selected",
+"Seleziona almeno una skill":"Select at least one skill","Importa":"Import","Importata in archivio":"Imported to the archive",
+"Skill che hai già nelle cartelle dei provider ma non in archivio. Vengono copiate e restano disattivate finché non le attivi.":"Skills you already have in the providers' folders but not in the archive. They are copied and stay disabled until you enable them.",
+"Niente da importare.":"Nothing to import.","Fatto":"Done",
+"Aggiornamenti da GitHub":"Updates from GitHub","Controllo il repository…":"Checking the repository…",
+"Questa skill non esiste più nel repository, o è stata spostata.":"This skill no longer exists in the repository, or it was moved.",
+"Aggiorna":"Update","La tua SKILL.md":"Your SKILL.md","Tieni la mia versione":"Keep mine","⚠ Sovrascrivi con l'originale":"⚠ Overwrite with the original","⚠ Hai modifiche locali e l'originale è cambiato.":"⚠ You have local changes and the original has changed.",
+"Skill aggiornata":"Skill updated","Skill aggiornata (backup delle tue modifiche salvato)":"Skill updated (backup of your changes saved)",
+"Nuova skill":"New skill","Crea":"Create","Salva":"Save","Elimina":"Delete","Elimina skill":"Delete skill","Elimina file":"Delete file","non salvata":"unsaved","modificato":"modified","attivo":"active","Attivo":"Active","Rendi attivo":"Make active",
+"nome-skill  (minuscole, numeri, - e _)":"skill-name  (lowercase, digits, - and _)","Verrà creata disattivata: attiva­la con l'interruttore per distribuirla ai provider.":"",
+"Verrà creata disattivata: attivala con l'interruttore per distribuirla ai provider.":"It will be created disabled: turn on the switch to deploy it to the providers.",
+"Skill creata":"Skill created","Attiva su":"Enabled on","Non presente su nessun provider":"Not on any provider","modificata rispetto all'origine":"modified from origin","Controlla aggiornamenti":"Check for updates",
+"File della skill":"Skill files","File binario: visibile ma non modificabile":"Binary file: visible but not editable","+ File":"+ File","Nuovo file":"New file",
+"Percorso relativo dentro la skill, per esempio":"Relative path inside the skill, for example","oppure":"or","Percorso":"Path","File creato":"File created","File eliminato":"File deleted",
+"Le modifiche si propagano ai provider quando salvi.":"Changes propagate to the providers when you save.",
+"Il file viene rimosso dalla skill e da tutti i provider.":"The file is removed from the skill and from all providers.",
+"Verrà rimossa dall'archivio e da tutti i provider. L'azione non si può annullare.":"It will be removed from the archive and from all providers. This cannot be undone.","Skill eliminata":"Skill deleted",
+"Una skill, tutti i provider":"One skill, every provider","Seleziona una skill, oppure creane una. L'interruttore accanto al nome la rende disponibile — o la toglie — ovunque.":"Select a skill, or create one. The switch next to its name makes it available — or removes it — everywhere.","+ Nuova skill":"+ New skill",
+"Ne è attivo uno solo, su tutti i provider.":"Only one is active, on all providers.","Nessun prompt":"No prompts","Crea le istruzioni globali che vuoi dare a tutti i provider.":"Create the global instructions you want to give every provider.",
+"Nessun prompt attivo":"No active prompt","Nessun prompt attivo: rimosso da tutti i provider":"No active prompt: removed from all providers","Prompt attivato su tutti i provider":"Prompt enabled on all providers",
+"Nuovo prompt":"New prompt","Nome del prompt":"Prompt name","Testo del system prompt / istruzioni globali…":"System prompt text / global instructions…","Testo":"Text",
+"Scritto in un blocco gestito di CLAUDE.md, GEMINI.md e AGENTS.md. Il resto dei file non viene toccato.":"Written in a managed block of CLAUDE.md, GEMINI.md and AGENTS.md. The rest of those files is not touched.",
+"Salvato":"Saved","Salvato e propagato":"Saved and propagated","Prompt eliminato":"Prompt deleted","È il prompt attivo: verrà rimosso anche da tutti i provider.":"It is the active prompt: it will be removed from all providers too.","L'azione non si può annullare.":"This cannot be undone.",
+"Un solo prompt, ovunque":"One prompt, everywhere","Seleziona un prompt o creane uno. Il cerchio a sinistra lo attiva su tutti i provider.":"Select a prompt or create one. The circle on the left enables it on all providers.",
+"cartella di configurazione trovata":"config folder found","cartella non ancora presente":"config folder not present yet",
+"skill visibili":"visible skills","distribuite da Unison":"deployed by Unison","file di istruzioni":"instruction files","server MCP":"MCP servers",
+"da distribuire":"to deploy","non aggiornata":"out of date","conflitto con una skill tua":"conflicts with your own skill","da rimuovere":"to remove","attiva":"active","non attiva":"inactive","spegnimento":"switch-off",
+"Sovrascrivi…":"Overwrite…","Sovrascrivi":"Overwrite","Sovrascritta":"Overwritten",
+"Premi Sync per risolvere tutto, tranne i conflitti che richiedono una tua decisione.":"Press Sync to resolve everything except conflicts that need your decision.",
+"Sincronizza con Unison":"Sync with Unison","Se spento, Unison non scrive qui e ripulisce ciò che vi aveva messo.":"When off, Unison does not write here and cleans up what it put there.",
+"System prompt su questo provider":"System prompt on this provider","Nessun prompt qui":"No prompt here","Provider incluso":"Provider included","Provider escluso e ripulito":"Provider excluded and cleaned up",
+"Istruzioni e system prompt":"Instructions and system prompt","Nessun file di istruzioni presente.":"No instruction files present.","Server MCP":"MCP servers","Nessuno.":"None.",
+"Skill locale non gestita":"","locale · non gestita":"local · unmanaged","Importa in Unison":"Import into Unison","segue globale":"follows global","↺ segui globale":"↺ follow global",
+"non più in archivio · sarà rimossa al Sync":"no longer in the archive · will be removed on Sync","sola lettura":"read-only","spento":"off","spenta qui":"off here",
+"Non c'è un'impostazione per spegnere singolarmente questa skill: si gestisce dallo strumento che la fornisce":"There is no setting to switch this skill off individually: manage it from the tool that provides it",
+"Spenta qui: attivala":"","Spenta su questo provider: attivala":"Off on this provider: turn it on","Attiva su questo provider: spegnila senza cancellarla":"On for this provider: switch it off without deleting it",
+"Ora segue l'impostazione globale":"Now follows the global setting","Importata in archivio (disattiva)":"Imported to the archive (disabled)",
+"È una skill locale non gestita da Unison. Ne viene salvata una copia nei backup.":"This is a local skill not managed by Unison. A copy is saved to the backups.","Eliminata (backup salvato)":"Deleted (backup saved)",
+"Esiste già una skill tua con questo nome. L'originale viene salvata in backup.":"A skill of yours with this name already exists. The original is saved to backups.",
+"Nessuna skill.":"No skills.","Archivio:":"Archive:","backup dei file modificati o eliminati in":"backups of modified or deleted files in",
+/* provider/archivio */
+"Archivio Unison":"Unison archive","Cartella utente del provider":"Provider user folder","Cartella di OpenCode (~/.config/opencode/skills)":"OpenCode folder (~/.config/opencode/skills)","Condivise con Claude Code (~/.claude/skills)":"Shared with Claude Code (~/.claude/skills)","Cartella storica di Codex (~/.codex/skills)":"Legacy Codex folder (~/.codex/skills)","Integrate in Antigravity":"Built into Antigravity","Plugin Antigravity":"Antigravity plugin","Globale":"Global",
+"manca 'description' nel frontmatter":"missing 'description' in frontmatter","troppo grande (max 5 MB / 200 file)":"too large (max 5 MB / 200 files)",
+/* impostazioni */
+"Aspetto":"Appearance","Tema":"Theme","Lingua":"Language","Automatico":"Automatic","Automatica":"Automatic","Chiaro":"Light","Scuro":"Dark","Backup su Git":"Git backup","collegato":"connected","non collegato":"not connected",
+"Salva l'intero archivio di Unison (skill, system prompt, impostazioni di allineamento) in un repository Git. Ogni modifica viene committata e inviata in automatico: utile come backup e per usare lo stesso archivio su più Mac.":"Saves the whole Unison archive (skills, system prompts, alignment settings) in a Git repository. Every change is committed and pushed automatically: handy as a backup and to use the same archive on several Macs.","Consigliato un repository privato.":"A private repository is recommended.","automatico":"automatic","manuale":"manual","invio in corso…":"pushing…","errore":"error",
+"Indirizzo del repository":"Repository address","Ramo":"Branch","Collega…":"Connect…","Scollega":"Disconnect",
+"L'autenticazione usa la configurazione git del tuo Mac (chiave SSH o portachiavi). Non inserire credenziali nell'indirizzo.":"Authentication uses your Mac's git configuration (SSH key or keychain). Do not put credentials in the address.",
+"Commit e invio automatici":"Automatic commit and push","A ogni modifica dell'archivio.":"On every change to the archive.","Automatico":"Automatic",
+"Salva e invia adesso":"Save and push now","Crea un commit con lo stato attuale e lo invia.":"Creates a commit with the current state and pushes it.","Sincronizza ora":"Sync now",
+"Scarica dal remoto":"Pull from remote","Porta qui le modifiche arrivate da un altro Mac (solo avanzamento semplice).":"Brings in changes made on another Mac (fast-forward only).","Scarica":"Pull",
+"Sostituisci con il remoto":"Replace with remote","⚠ Sovrascrivi il remoto":"⚠ Overwrite remote",
+"Backup automatico attivato":"Automatic backup on","Backup automatico disattivato":"Automatic backup off","Archivio salvato e inviato":"Archive saved and pushed","Archivio aggiornato dal remoto":"Archive updated from remote",
+"Sostituire i dati locali con quelli del remoto?":"Replace local data with the remote's?","Le tue skill e i tuoi prompt locali vengono messi in backup, poi sostituiti con la versione del remoto.":"Your local skills and prompts are backed up, then replaced with the remote version.","Sostituisci":"Replace",
+"Archivio sostituito con il remoto (copia locale nei backup)":"Archive replaced with the remote (local copy in backups)",
+"Sovrascrivere il remoto?":"Overwrite the remote?","Il contenuto del repository remoto verrà sostituito dai tuoi dati locali. Le modifiche presenti solo sul remoto andranno perse.":"The remote repository's content will be replaced by your local data. Changes that exist only on the remote will be lost.","Sovrascrivi il remoto":"Overwrite remote","Remoto sovrascritto":"Remote overwritten",
+"Scollegare il repository?":"Disconnect the repository?","Unison smette di salvare su Git. I dati locali e il repository remoto restano come sono.":"Unison stops saving to Git. Local data and the remote repository stay as they are.","Repository scollegato":"Repository disconnected",
+"Inserisci l'indirizzo del repository":"Enter the repository address","Collegare questo repository?":"Connect this repository?","Collega e salva":"Connect and save","Repository collegato":"Repository connected",
+"Il repository contiene già dati":"The repository already contains data","Sia questo Mac sia il repository hanno già dei dati di Unison. Come vuoi procedere?":"Both this Mac and the repository already have Unison data. How do you want to proceed?",
+"(i dati locali vanno nei backup)":"(local data goes to backups)","⚠ Sovrascrivi il repository con i dati locali":"⚠ Overwrite the repository with local data","Usa quelli del repository":"Use the repository's",
+"Dati":"Data","Archivio":"Archive","Apri nel Finder":"Show in Finder","Apri":"Open","Backup dei file modificati o eliminati":"Backups of modified or deleted files","Giorni":"Days","Tutti":"All","Più vecchi di 7 giorni":"Older than 7 days","Più vecchi di 30 giorni":"Older than 30 days","Più vecchi di 90 giorni":"Older than 90 days",
+"Eliminare i backup?":"Delete backups?","Verranno eliminati tutti i backup. L'azione non si può annullare.":"All backups will be deleted. This cannot be undone.",
+"Informazioni":"About","Tiene allineati skill e system prompt su Claude Code, Antigravity, OpenCode e Codex.":"Keeps skills and system prompts aligned across Claude Code, Antigravity, OpenCode and Codex.","Scorciatoie":"Shortcuts",
+"sezioni ·":"sections ·","nuovo ·":"new ·","salva ·":"save ·","sync ·":"sync ·","cerca ·":"search ·","impostazioni":"settings","privato":"private","o":"or","· backup dei file modificati o eliminati in":"· backups of modified or deleted files in",
+/* backend: errori */
+"Provider sconosciuto":"Unknown provider","Nome non valido":"Invalid name","Percorso non valido":"Invalid path","Skill inesistente":"Skill does not exist","Skill non trovata":"Skill not found","Prompt inesistente":"Prompt does not exist","Skill inesistente in archivio":"Skill does not exist in the archive",
+"Dai un nome al prompt":"Give the prompt a name","Esiste già una skill con questo nome":"A skill with this name already exists","In archivio esiste già una skill con questo nome":"A skill with this name already exists in the archive",
+"Questa skill è gestita da Unison: disattivala dall'archivio":"This skill is managed by Unison: disable it from the archive","Nome non valido: usa minuscole, numeri, - e _ (max 64)":"Invalid name: use lowercase letters, digits, - and _ (max 64)",
+"File binario o troppo grande: non modificabile da qui":"Binary or too large file: cannot be edited here","File binario: non modificabile da qui":"Binary file: cannot be edited here","File illeggibile":"File unreadable","File troppo grande (max 1 MB)":"File too large (max 1 MB)",
+"SKILL.md si salva dall'editor principale":"SKILL.md is saved from the main editor","SKILL.md non si può eliminare: elimina la skill":"SKILL.md cannot be deleted: delete the skill","File non consentito":"File not allowed","operazione sconosciuta":"unknown operation","Cartella sconosciuta":"Unknown folder",
+"La skill deve iniziare con un blocco frontmatter (--- name / description ---)":"The skill must start with a frontmatter block (--- name / description ---)","Manca 'description' nel frontmatter: serve ai provider per decidere quando usare la skill":"Missing 'description' in frontmatter: providers need it to decide when to use the skill",
+"Tema non valido":"Invalid theme","Lingua non valida":"Invalid language","Collega prima un repository":"Connect a repository first","Nessun repository collegato":"No repository connected",
+"esiste opencode.jsonc (con commenti): modifica le regole a mano":"opencode.jsonc exists (with comments): edit the rules by hand","la chiave 'permissions' di opencode.json ha un formato inatteso":"the 'permissions' key in opencode.json has an unexpected format","la chiave 'plugins' di config.json ha un formato inatteso":"the 'plugins' key in config.json has an unexpected format",
+"Inserisci un URL GitHub (https://github.com/proprietario/repo) oppure proprietario/repo":"Enter a GitHub URL (https://github.com/owner/repo) or owner/repo","URL GitHub non valido":"Invalid GitHub URL","Nome del ramo non valido":"Invalid branch name",
+"URL non riconosciuto: usa l'indirizzo del repository o di una sua cartella (…/tree/ramo/percorso)":"Unrecognised URL: use the repository address or one of its folders (…/tree/branch/path)","git: tempo scaduto":"git: timed out",
+"Sessione di importazione non valida":"Invalid import session","Sessione di importazione scaduta: ripeti la ricerca":"Import session expired: repeat the search","Il percorso indicato non esiste nel repository":"The given path does not exist in the repository","Nessuna skill (cartella con un SKILL.md) trovata in questo repository":"No skill (folder with a SKILL.md) found in this repository",
+"Nessuna skill selezionata":"No skill selected","SKILL.md non trovato":"SKILL.md not found","Questa skill non viene da GitHub":"This skill does not come from GitHub","La sessione di aggiornamento non corrisponde a questa skill":"The update session does not match this skill",
+"La skill ha modifiche locali: conferma la sovrascrittura":"The skill has local changes: confirm the overwrite","Sessione di aggiornamento scaduta: ripeti il controllo":"Update session expired: repeat the check",
+"Indirizzo non valido: usa https://…, ssh://… oppure git@host:proprietario/repo.git":"Invalid address: use https://…, ssh://… or git@host:owner/repo.git","Non inserire credenziali nell'URL: usa una chiave SSH o il portachiavi di git":"Do not put credentials in the URL: use an SSH key or git's keychain",
+"Il remoto contiene modifiche che qui non ci sono: scegli «Scarica» oppure «Sovrascrivi il remoto»":"The remote has changes that are not here: choose “Pull” or “Overwrite remote”",
+"Host sconosciuto: collegati una volta da Terminale (es. ssh -T git@github.com) per fidarti dell'host, poi riprova":"Unknown host: connect once from Terminal (e.g. ssh -T git@github.com) to trust the host, then retry",
+"Le modifiche locali e quelle del remoto sono diverse: scegli «Sostituisci con il remoto» oppure «Sovrascrivi il remoto»":"Local and remote changes differ: choose “Replace with remote” or “Overwrite remote”","errore sconosciuto":"unknown error","HOME non impostata":"HOME is not set",
+};
+const RX=[
+[/^(\d+) differenz[ae]$/,(m,n)=>`${n} ${pl(+n,"difference","differences")}`],
+[/^(\d+) differenz[ae] da risolvere$/,(m,n)=>`${n} ${pl(+n,"difference","differences")} to resolve`],
+[/^⚠ (\d+) differenz[ae] da risolvere$/,(m,n)=>`⚠ ${n} ${pl(+n,"difference","differences")} to resolve`],
+[/^Premi Sync per allineare(?: · ultimo sync (.+))?$/,(m,t)=>"Press Sync to align"+(t?` · last sync ${t}`:"")],
+[/^Ultimo sync (.+)$/,(m,t)=>`Last sync ${t}`],
+[/^Sync completato · (\d+) modific[ah]e?$/,(m,n)=>`Sync complete · ${n} ${pl(+n,"change","changes")}`],
+[/^(.+) · (\d+) modific(?:a|he) applicat[ae]$/,(m,h,n)=>`${tx(h)} · ${n} ${pl(+n,"change","changes")} applied`],
+[/^(\d+) righe$/,(m,n)=>`${n} ${pl(+n,"line","lines")}`],[/^(\d+) caratteri$/,(m,n)=>`${n} characters`],[/^(\d+) file$/,(m,n)=>`${n} ${pl(+n,"file","files")}`],
+[/^(\d+) (skill importata|skill importate) \(disattivate\)$/,(m,n)=>`${n} ${pl(+n,"skill","skills")} imported (disabled)`],
+[/^(\d+) (skill trovata|skill trovate)$/,(m,n)=>`${n} ${pl(+n,"skill","skills")} found`],
+[/^· (\d+) skill (?:trovata|trovate)$/,(m,n)=>`· ${n} ${pl(+n,"skill","skills")} found`],
+[/^Nuova versione disponibile \(commit (.+)\)\. Non hai modifiche locali: l'aggiornamento è sicuro\.$/,(m,c)=>`New version available (commit ${c}). You have no local changes: updating is safe.`],
+[/^La skill è già alla versione più recente dell'origine( \(le tue modifiche locali restano\))?\.$/,(m,x)=>"The skill is already at the latest origin version"+(x?" (your local changes are kept)":"")+"."],
+[/^Se sovrascrivi, le tue modifiche vengono salvate in backup\.$/,()=>"If you overwrite, your changes are saved to backup."],
+[/^File diversi: (.+)$/,(m,f)=>`Different files: ${f}`],[/^Originale · commit (.+)$/,(m,c)=>`Original · commit ${c}`],
+[/^Eliminare «(.+)»\?$/,(m,x)=>`Delete “${x}”?`],[/^Eliminare «(.+)» da (.+)\?$/,(m,x,p)=>`Delete “${x}” from ${p}?`],
+[/^Sovrascrivere «(.+)» su (.+)\?$/,(m,x,p)=>`Overwrite “${x}” on ${p}?`],
+[/^Attiva (.+) su (.+)$/,(m,s,p)=>`Enable ${s} on ${p}`],[/^Attiva (.+)$/,(m,s)=>`Enable ${s}`],[/^Importa (.+)$/,(m,s)=>`Import ${s}`],
+[/^Contenuto di (.+)$/,(m,f)=>`Content of ${f}`],[/^Cerca nelle skill di (.+)$/,(m,p)=>`Search ${p}'s skills`],
+[/^Attivata su (.+)$/,(m,p)=>`Enabled on ${p}`],[/^Tolta da (.+)$/,(m,p)=>`Removed from ${p}`],[/^Riattivata su (.+)$/,(m,p)=>`Re-enabled on ${p}`],[/^Spenta su (.+)$/,(m,p)=>`Switched off on ${p}`],[/^Prompt aggiornato su (.+)$/,(m,p)=>`Prompt updated on ${p}`],
+[/^Segui il globale \((.+)\)$/,(m,x)=>`Follow global (${tx(x)})`],[/^nessuno$/,()=>"none"],
+[/^(.+) · (config folder found|cartella di configurazione trovata|cartella non ancora presente)$/,(m,l,c)=>`${l} · ${tx(c)}`],
+[/^(.+): (attiva|non attiva|da distribuire|non aggiornata|conflitto con una skill tua|da rimuovere)( \(override\))?$/,(m,l,s,o)=>`${l}: ${tx(s)}${o||""}`],
+[/^override( ★)?$/,(m,s)=>"override"+(s||"")],
+[/^(\d+) (elemento|elementi) eliminat[oi]$/,(m,n)=>`${n} ${pl(+n,"item","items")} deleted`],
+[/^(\d+) (elemento|elementi) · (.+) ·$/,(m,n,u,s)=>`${n} ${pl(+n,"item","items")} · ${s} ·`],
+[/^Verranno eliminati i backup più vecchi di (\d+) giorni\.$/,(m,d)=>`Backups older than ${d} days will be deleted.`],
+[/^Verranno salvati e inviati a (.+) \(ramo (.+)\): (\d+) skill, (\d+) prompt e lo stato di allineamento\. Assicurati che il repository sia privato\.$/,(m,u,b,n,p)=>`${n} skills, ${p} prompts and the alignment state will be saved and pushed to ${u} (branch ${b}). Make sure the repository is private.`],
+[/^· (invio in corso…|errore|nessun invio ancora)$/,(m,x)=>"· "+({"invio in corso…":"pushing…","errore":"error","nessun invio ancora":"no push yet"})[x]],[/^· ultimo invio (.+)$/,(m,t)=>`· last push ${t}`],
+[/^Unison (\d.*)$/,(m,v)=>`Unison ${v}`],
+[/^(.+): la skill «(.+)» esiste già e non è gestita dall'app$/,(m,p,s)=>`${p}: skill “${s}” already exists and is not managed by the app`],
+[/^(.+) non è un JSON valido \(forse contiene commenti\): modificalo a mano$/,(m,f)=>`${f} is not valid JSON (maybe it has comments): edit it by hand`],
+[/^Nome non valido: «(.+)» \(minuscole, numeri, - e _\)$/,(m,s)=>`Invalid name: “${s}” (lowercase letters, digits, - and _)`],
+[/^In archivio esiste già una skill chiamata «(.+)»: cambia nome$/,(m,s)=>`A skill named “${s}” already exists in the archive: rename it`],
+[/^Il nome «(.+)» è usato due volte$/,(m,s)=>`The name “${s}” is used twice`],
+[/^Impossibile avviare git \((.+)\)\. È installato\?$/,(m,e)=>`Unable to start git (${e}). Is it installed?`],
+[/^Autenticazione fallita\. Configura le tue credenziali git \(chiave SSH o portachiavi\)\. Dettaglio: (.+)$/s,(m,d)=>`Authentication failed. Configure your git credentials (SSH key or keychain). Details: ${d}`],
+[/^(.+) · (\d+) caratteri( · contiene il blocco di Unison)?$/,(m,s,n,b)=>`${tx(s)} · ${n} characters${b?" · contains the Unison block":""}`],
+[/^Git · (.+)$/,(m,x)=>"Git · "+tx(x)],
+[/^⚠ (.+)$/,(m,x)=>"⚠ "+tx(x)],
+[/^Plugin: (.+)$/,(m,p)=>`Plugin: ${p}`],
+[/^(.+): (skill|prompt|disable) (.+): (.+)$/s,(m,p,k,s,e)=>`${p}: ${k} ${s}: ${tx(e)}`],
+];
+function tx(s){if(LANGV==="it"||!s)return s;
+ if(s.includes("\n")&&!EN[s.trim()])return s.split("\n").map(tx).join("\n");
+ const m=s.match(/^(\s*)([\s\S]*?)(\s*)$/),core=m[2];if(!core)return s;
+ let r=EN[core];if(r===undefined)for(const[re,f]of RX){const x=core.match(re);if(x){r=f(...x);break}}
+ return r===undefined||r===""?s:m[1]+r+m[3]}
+const SKIP="TEXTAREA,SCRIPT,STYLE,PRE,CODE,INPUT";
+function i18n(root){if(LANGV==="it"||!root)return;
+ if(root.nodeType===3){if(!root.parentElement||root.parentElement.closest(".cmp,pre,textarea,script,style"))return;const v=tx(root.nodeValue);if(v!==root.nodeValue)root.nodeValue=v;return}
+ if(root.nodeType!==1)return;
+ const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);let n=root;
+ do{if(n.nodeType===3){i18n(n)}else{if(n!==root&&n.matches&&n.matches(".cmp,pre,textarea,script,style"))continue;
+  for(const a of["title","aria-label","placeholder"])if(n.hasAttribute&&n.hasAttribute(a)){const v=tx(n.getAttribute(a));if(v!==n.getAttribute(a))n.setAttribute(a,v)}}}while(n=w.nextNode())}
+new MutationObserver(ms=>{if(LANGV==="it")return;for(const m of ms)m.addedNodes.forEach(i18n)}).observe(document.body,{childList:true,subtree:true});
+
+/* ---------- impostazioni ---------- */
+let SI=null,gitPoll=null;
+const GITSVG='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v2.2M8 12.2v2.2M1.6 8h2.2M12.2 8h2.2M3.5 3.5l1.6 1.6M10.9 10.9l1.6 1.6M12.5 3.5l-1.6 1.6M5.1 10.9l-1.6 1.6"/></svg>';
+ICON.settings=GITSVG;
+const fmtDate=t=>t?new Date(t*1000).toLocaleString(LOCALE(),{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):null;
+const fmtBytes=b=>b<1024?b+" B":b<1048576?(b/1024).toFixed(0)+" KB":(b/1048576).toFixed(1)+" MB";
+async function vSettings(){
+ const g=S.git,st=S.settings;
+ try{SI=await call("/api/settings/info")}catch(e){SI=SI||{backupsCount:0,backupsBytes:0,version:"",dataDir:S.dataDir}}
+ if(tab!=="settings")return;
+ const seg=(id,cur,opts)=>`<div class="seg" id="${id}" role="radiogroup">${opts.map(([k,l])=>`<button data-v="${k}" role="radio" aria-checked="${cur===k}" class="${cur===k?"on":""}">${l}</button>`).join("")}</div>`;
+ const setRow=(title,desc,ctl)=>`<div class="line"><div style="flex:1;min-width:240px"><b>${title}</b>${desc?`<div class="mute" style="font-size:12px">${desc}</div>`:""}</div>${ctl}</div>`;
+ let gitBody;
+ if(!g.connected){
+  gitBody=`<div class="line mute" style="font-size:12.5px;display:block">Salva l'intero archivio di Unison (skill, system prompt, impostazioni di allineamento) in un repository Git. Ogni modifica viene committata e inviata in automatico: utile come backup e per usare lo stesso archivio su più Mac.<br>Consigliato un repository privato.</div>
+  <div class="line"><div style="flex:1;min-width:260px"><label class="mute" style="font-size:12px" for="gu">Indirizzo del repository</label><input type="text" id="gu" class="mono" placeholder="git@github.com:proprietario/unison-data.git" value="${esc(g.url||"")}"></div><div style="width:140px"><label class="mute" style="font-size:12px" for="gb">Ramo</label><input type="text" id="gb" class="mono" value="${esc(g.branch||"main")}"></div><div style="align-self:flex-end"><button class="b pri" id="gc">Collega…</button></div></div>
+  <div class="line mute" style="font-size:12px;display:block">L'autenticazione usa la configurazione git del tuo Mac (chiave SSH o portachiavi). Non inserire credenziali nell'indirizzo.</div>`}
+ else{
+  const lp=fmtDate(g.lastPush);
+  gitBody=`<div class="line"><div style="flex:1;min-width:240px"><b class="mono" style="font-size:12.5px">${esc(g.url)}</b><div class="mute" style="font-size:12px">Ramo <code>${esc(g.branch)}</code> · ${g.pushing?"invio in corso…":g.error?"errore":lp?"ultimo invio "+lp:"nessun invio ancora"}</div></div><button class="b ghost sm" id="gd">Scollega</button></div>
+  ${g.error?`<div class="line" style="display:block"><div class="banner" style="margin:0"><b>⚠ ${esc(g.error)}</b><div class="row wrap" style="margin-top:8px"><button class="b sm" id="gpl">Scarica dal remoto</button><button class="b sm" id="grl">Sostituisci con il remoto</button><button class="b sm" id="gfp">⚠ Sovrascrivi il remoto</button></div></div></div>`:""}
+  ${setRow("Commit e invio automatici","A ogni modifica dell'archivio.",`<label class="sw"><input type="checkbox" id="ga" ${g.auto?"checked":""} aria-label="Automatico"><span></span></label>`)}
+  ${setRow("Salva e invia adesso","Crea un commit con lo stato attuale e lo invia.",`<button class="b" id="gn" ${g.pushing?"disabled":""}>Sincronizza ora</button>`)}
+  ${setRow("Scarica dal remoto","Porta qui le modifiche arrivate da un altro Mac (solo avanzamento semplice).",`<button class="b ghost" id="gpl2">Scarica</button>`)}`}
+ $("#view").innerHTML=`<div class="page" style="max-width:820px"><h2>Impostazioni</h2>
+ <div class="card" style="margin-top:16px"><div class="line" style="background:var(--bg2);font-weight:600">Aspetto</div>
+  ${setRow("Tema","",seg("th",st.theme,[["auto","Automatico"],["light","Chiaro"],["dark","Scuro"]]))}
+  ${setRow("Lingua","",seg("lg",st.lang,[["auto","Automatica"],["it","Italiano"],["en","English"]]))}</div>
+ <div class="card"><div class="line" style="background:var(--bg2);font-weight:600">Backup su Git <span class="chip ${g.connected?"inv":""}">${g.connected?"collegato":"non collegato"}</span></div>${gitBody}</div>
+ <div class="card"><div class="line" style="background:var(--bg2);font-weight:600">Dati</div>
+  ${setRow("Archivio",`<code>${esc(SI.dataDir)}</code>`,`<button class="b ghost sm" data-open="data">Apri nel Finder</button>`)}
+  ${setRow("Backup dei file modificati o eliminati",`${SI.backupsCount} ${SI.backupsCount===1?"elemento":"elementi"} · ${fmtBytes(SI.backupsBytes)} · <code>backups/</code>`,`<button class="b ghost sm" data-open="backups">Apri</button><select id="bd" aria-label="Giorni"><option value="0">Tutti</option><option value="7">Più vecchi di 7 giorni</option><option value="30" selected>Più vecchi di 30 giorni</option><option value="90">Più vecchi di 90 giorni</option></select><button class="b ghost sm" id="bc" ${SI.backupsCount?"":"disabled"}>Elimina</button>`)}</div>
+ <div class="card"><div class="line" style="background:var(--bg2);font-weight:600">Informazioni</div>
+  ${setRow("Unison "+esc(SI.version),"Tiene allineati skill e system prompt su Claude Code, Antigravity, OpenCode e Codex.","")}
+  ${setRow("Scorciatoie","",`<span class="mute" style="font-size:12px"><span class="kbd">⌘1–4</span> sezioni · <span class="kbd">⌘N</span> nuovo · <span class="kbd">⌘S</span> salva · <span class="kbd">⇧⌘S</span> sync · <span class="kbd">⌘K</span> cerca · <span class="kbd">⌘,</span> impostazioni</span>`)}</div></div>`;
+ const save=async(o)=>{if(await act("/api/settings/save",o)){applyPrefs();render()}};
+ $$("#th button").forEach(b=>b.onclick=()=>save({theme:b.dataset.v}));
+ $$("#lg button").forEach(b=>b.onclick=()=>save({lang:b.dataset.v}));
+ $$("[data-open]").forEach(b=>b.onclick=()=>call("/api/open",{what:b.dataset.open}).catch(e=>toast(String(e),true)));
+ $("#bc").onclick=async()=>{const d=+$("#bd").value;if(!await ask({title:"Eliminare i backup?",body:d?`Verranno eliminati i backup più vecchi di ${d} giorni.`:"Verranno eliminati tutti i backup. L'azione non si può annullare.",ok:"Elimina",danger:true}))return;
+  try{const r=await call("/api/backups/clean",{days:d});toast(`${r.deleted??0} ${(r.deleted??0)===1?"elemento eliminato":"elementi eliminati"}`);vSettings()}catch(e){toast(String(e),true)}};
+ if(!g.connected){
+  $("#gc").onclick=()=>gitConnect($("#gu").value.trim(),$("#gb").value.trim()||"main");
+  $("#gu").onkeydown=e=>{if(e.key==="Enter")$("#gc").click()};
+ }else{
+  $("#ga").onchange=e=>act("/api/git/auto",{auto:e.target.checked},e.target.checked?"Backup automatico attivato":"Backup automatico disattivato");
+  $("#gn").onclick=()=>act("/api/git/now",{},"Archivio salvato e inviato");
+  $("#gpl2").onclick=()=>act("/api/git/pull",{},"Archivio aggiornato dal remoto");
+  if($("#gpl"))$("#gpl").onclick=()=>act("/api/git/pull",{},"Archivio aggiornato dal remoto");
+  if($("#grl"))$("#grl").onclick=async()=>{if(await ask({title:"Sostituire i dati locali con quelli del remoto?",body:"Le tue skill e i tuoi prompt locali vengono messi in backup, poi sostituiti con la versione del remoto.",ok:"Sostituisci",danger:true}))act("/api/git/replace-local",{},"Archivio sostituito con il remoto (copia locale nei backup)")};
+  if($("#gfp"))$("#gfp").onclick=async()=>{if(await ask({title:"Sovrascrivere il remoto?",body:"Il contenuto del repository remoto verrà sostituito dai tuoi dati locali. Le modifiche presenti solo sul remoto andranno perse.",ok:"Sovrascrivi il remoto",danger:true}))act("/api/git/force-push",{},"Remoto sovrascritto")};
+  $("#gd").onclick=async()=>{if(await ask({title:"Scollegare il repository?",body:"Unison smette di salvare su Git. I dati locali e il repository remoto restano come sono.",ok:"Scollega"}))act("/api/git/disconnect",{},"Repository scollegato")};
+ }
+}
+async function gitConnect(url,branch){
+ if(!url){toast("Inserisci l'indirizzo del repository",true);return}
+ const ns=S.skills.length,np=S.prompts.length;
+ if(!await ask({title:"Collegare questo repository?",body:`Verranno salvati e inviati a ${esc(url)} (ramo ${esc(branch)}): ${ns} ${ns===1?"skill":"skill"}, ${np} ${np===1?"prompt":"prompt"} e lo stato di allineamento. Assicurati che il repository sia privato.`,ok:"Collega e salva"}))return;
+ const run=async mode=>{try{const r=await call("/api/git/connect",{url,branch,mode});if(r.needsChoice)return choose();S=r;toast("Repository collegato");render()}catch(e){toast(String(e),true)}};
+ const choose=async()=>{
+  const c=await dialog(`<h3>Il repository contiene già dati</h3><div class="mute">Sia questo Mac sia il repository hanno già dei dati di Unison. Come vuoi procedere?</div><div style="display:flex;flex-direction:column;gap:8px"><button class="b" data-close="1" style="justify-content:flex-start">Usa quelli del repository <span class="mute">(i dati locali vanno nei backup)</span></button><button class="b" id="mine" style="justify-content:flex-start">⚠ Sovrascrivi il repository con i dati locali</button></div><div class="acts"><button class="b ghost" data-close="0" data-af>Annulla</button></div>`,(m,cl)=>{m.querySelector("#mine").onclick=()=>cl("push")});
+  if(c===true)return run("pull");if(c==="push")return run("push")};
+ run("auto")}
+function startGitPoll(){setInterval(async()=>{if(!S||!S.git||!S.git.pushing||busy)return;try{const n=await call("/api/state");S.git=n.git;if(!n.git.pushing){rail();if(tab==="settings"&&!$("#modal.on"))vSettings()}}catch(e){}},2000)}
+function applyPrefs(){const th=S.settings.theme;if(th==="auto")document.documentElement.removeAttribute("data-theme");else document.documentElement.dataset.theme=th;
+ LANGV=S.settings.lang==="auto"?((navigator.language||"en").toLowerCase().startsWith("it")?"it":"en"):S.settings.lang;document.documentElement.lang=LANGV}
+
+/* ---------- scorciatoie ---------- */
+document.addEventListener("keydown",e=>{const m=e.metaKey||e.ctrlKey;if(!m||$("#modal.on"))return;const k=e.key.toLowerCase();
+ if(k==="s"&&e.shiftKey){e.preventDefault();doSync()}
+ else if(k==="s"){const b=$("#save");if(b&&!b.disabled){e.preventDefault();b.click()}else if(b)e.preventDefault()}
+ else if(k==="n"&&$("#new")){e.preventDefault();$("#new").click()}
+ else if(k==="k"||k==="f"){const i=$("#q")||$("#pq");if(i){e.preventDefault();i.focus();i.select()}}
+ else if(["1","2","3","4"].includes(k)){e.preventDefault();go(()=>{tab=["skills","prompts","providers","settings"][+k-1];render()})}
+ else if(k===","){e.preventDefault();go(()=>{tab="settings";render()})}});
+init().catch(e=>toast(String(e),true));
+</script></body></html>
