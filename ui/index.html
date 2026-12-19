@@ -3,9 +3,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{--bg:#fff;--bg2:#f5f5f5;--bg3:#ebebeb;--ink:#0a0a0a;--mute:#737373;--line:#e4e4e4;--ring:rgba(10,10,10,.18);--mono:ui-monospace,"SF Mono",Menlo,monospace}
-@media(prefers-color-scheme:dark){:root:not([data-theme]){--bg:#000;--bg2:#111;--bg3:#1c1c1c;--ink:#fff;--mute:#8c8c8c;--line:#262626;--ring:rgba(255,255,255,.22)}}
-:root[data-theme=dark]{--bg:#000;--bg2:#111;--bg3:#1c1c1c;--ink:#fff;--mute:#8c8c8c;--line:#262626;--ring:rgba(255,255,255,.22)}
-:root[data-theme=light]{--bg:#fff;--bg2:#f5f5f5;--bg3:#ebebeb;--ink:#0a0a0a;--mute:#737373;--line:#e4e4e4;--ring:rgba(10,10,10,.18)}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--bg:#000;--bg2:#111;--bg3:#1c1c1c;--ink:#fff;--mute:#8c8c8c;--line:#262626;--ring:rgba(255,255,255,.22);--c-h:#6cb2ff;--c-b:#fbbf24;--c-c:#4ade80;--c-l:#c4a1ff;--c-m:#fb7185}}
+:root[data-theme=dark]{--bg:#000;--bg2:#111;--bg3:#1c1c1c;--ink:#fff;--mute:#8c8c8c;--line:#262626;--ring:rgba(255,255,255,.22);--c-h:#6cb2ff;--c-b:#fbbf24;--c-c:#4ade80;--c-l:#c4a1ff;--c-m:#fb7185}
+:root[data-theme=light]{--bg:#fff;--bg2:#f5f5f5;--bg3:#ebebeb;--ink:#0a0a0a;--mute:#737373;--line:#e4e4e4;--ring:rgba(10,10,10,.18);--c-h:#0b5fd1;--c-b:#b45309;--c-c:#15803d;--c-l:#7c3aed;--c-m:#be123c}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;background:var(--bg);color:var(--ink);display:flex;-webkit-user-select:none;overflow:hidden}
 textarea,input[type=text],pre{-webkit-user-select:text}
@@ -86,6 +86,20 @@ code{font:12px var(--mono);background:var(--bg3);padding:1px 5px;border-radius:4
 .ptabs button{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;padding:6px 13px;border-radius:99px;border:1px solid var(--line);font-weight:600}
 .ptabs button:hover{border-color:var(--ink)}.ptabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.ptabs button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .ptabs .off{opacity:.5}
+.md{flex:1;overflow:auto;border:1px solid var(--line);border-radius:7px;padding:14px 20px;-webkit-user-select:text;line-height:1.65;min-height:0}
+.md h1,.md h2,.md h3,.md h4{letter-spacing:-.02em;line-height:1.25;margin:1.3em 0 .5em}.md>:first-child{margin-top:0}
+.md h1{font-size:22px}.md h2{font-size:18px;padding-bottom:4px;border-bottom:1px solid var(--line)}.md h3{font-size:15.5px}.md h4{font-size:14px}
+.md p,.md ul,.md ol,.md pre,.md blockquote,.md table{margin:0 0 .9em}.md ul,.md ol{padding-left:22px}
+.md pre{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow:auto;white-space:pre;font:12.5px/1.55 var(--mono)}
+.md pre.fm{color:var(--mute);white-space:pre-wrap}.md blockquote{border-left:3px solid var(--ink);padding:0 14px;color:var(--mute)}
+.md table{border-collapse:collapse}.md th,.md td{border:1px solid var(--line);padding:5px 10px;text-align:left}.md th{background:var(--bg2)}
+.md hr{border:0;border-top:1px solid var(--line);margin:1.2em 0}.md a{text-decoration:underline;cursor:default}
+.ew{position:relative;flex:1;min-height:0}
+.ew pre.hl,.ew textarea{position:absolute;inset:0;margin:0;width:100%;height:100%;font:12.5px/1.6 var(--mono);padding:7px 10px;border:1px solid var(--line);border-radius:7px;white-space:pre-wrap;overflow-wrap:break-word;tab-size:2;letter-spacing:normal}
+.ew pre.hl{overflow:hidden;pointer-events:none;color:var(--ink);background:var(--bg);-webkit-user-select:none}
+.ew textarea{background:transparent;color:transparent;caret-color:var(--ink);overflow:auto}.ew textarea::-webkit-scrollbar{display:none}.ew textarea::selection{background:var(--ring);color:transparent}
+.ew textarea::placeholder{color:var(--mute)}
+.hl .h{color:var(--c-h);font-weight:700}.hl .b{color:var(--c-b);font-weight:700}.hl .i{color:var(--c-b);font-style:italic}.hl .c{color:var(--c-c)}.hl .l{color:var(--c-l)}.hl .m{color:var(--c-m);font-weight:700}.hl .q,.hl .f{color:var(--mute)}
 /* modal + toast */
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;place-items:center;z-index:20}#modal.on{display:grid}
 .dlg{background:var(--bg);border:1.5px solid var(--ink);border-radius:13px;padding:20px 22px;width:min(520px,90vw);max-height:80vh;display:flex;flex-direction:column;gap:12px}
@@ -138,6 +152,45 @@ document.addEventListener("click",e=>{
  const g=e.target.closest("[data-go]");if(g){go(()=>{tab=g.dataset.go;render()});return}
  if(e.target.closest("#sync"))doSync()});
 
+/* ---------- markdown ---------- */
+function md(src){
+ const fmt=s=>esc(s).replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>").replace(/(^|[^*\w])\*([^*\n]+)\*/g,"$1<i>$2</i>").replace(/~~([^~]+)~~/g,"<s>$1</s>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a title="$2">$1</a>');
+ const inl=s=>s.split(/(`[^`]+`)/).map((t,i)=>i%2?`<code>${esc(t.slice(1,-1))}</code>`:fmt(t)).join("");
+ const out=[];let m=src.replace(/\r/g,"").match(/^---\n([\s\S]*?)\n---\n?/);
+ if(m){out.push(`<pre class="fm">${esc(m[1])}</pre>`);src=src.slice(m[0].length)}
+ const L=src.split("\n"),row=l=>l.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());
+ for(let i=0;i<L.length;){const l=L[i];let x;
+  if(/^\s*```/.test(l)){const b=[];i++;while(i<L.length&&!/^\s*```/.test(L[i]))b.push(L[i++]);i++;out.push(`<pre>${esc(b.join("\n"))}</pre>`)}
+  else if(x=l.match(/^(#{1,6})\s+(.*)$/)){out.push(`<h${x[1].length}>${inl(x[2])}</h${x[1].length}>`);i++}
+  else if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)){out.push("<hr>");i++}
+  else if(/^\s*>/.test(l)){const b=[];while(i<L.length&&/^\s*>/.test(L[i]))b.push(L[i++].replace(/^\s*>\s?/,""));out.push(`<blockquote>${inl(b.join(" "))}</blockquote>`)}
+  else if(l.includes("|")&&i+1<L.length&&/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(L[i+1])){const hd=row(l);i+=2;const b=[];while(i<L.length&&L[i].includes("|")&&L[i].trim())b.push(row(L[i++]));
+   out.push(`<table><thead><tr>${hd.map(c=>`<th>${inl(c)}</th>`).join("")}</tr></thead><tbody>${b.map(r=>`<tr>${r.map(c=>`<td>${inl(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`)}
+  else if(/^\s*([-*+]|\d+\.)\s+/.test(l)){let cur="",b="";while(i<L.length&&/^\s*([-*+]|\d+\.)\s+/.test(L[i])){const q=L[i++].match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/),t=/\d/.test(q[2])?"ol":"ul";if(t!==cur){b+=(cur?`</${cur}>`:"")+`<${t}>`;cur=t}b+=`<li style="margin-left:${Math.floor(q[1].length/2)*18}px">${inl(q[3])}</li>`}
+   out.push(b+`</${cur}>`)}
+  else if(!l.trim())i++;
+  else{const b=[];while(i<L.length&&L[i].trim()&&!/^\s*(```|#{1,6}\s|>|([-*+]|\d+\.)\s)/.test(L[i]))b.push(L[i++]);out.push(`<p>${inl(b.join(" "))}</p>`)}}
+ return out.join("")}
+function hl(src){let fence=false,fm=false;const L=src.split("\n");
+ const out=L.map((raw,n)=>{const l=esc(raw);
+  if(n===0&&raw==="---"){fm=true;return `<span class="f">${l}</span>`}
+  if(fm){if(raw==="---")fm=false;return `<span class="f">${l}</span>`}
+  if(/^\s*```/.test(raw)){fence=!fence;return `<span class="c">${l}</span>`}
+  if(fence)return `<span class="c">${l}</span>`;
+  if(/^#{1,6}\s/.test(raw))return `<span class="h">${l}</span>`;
+  if(/^\s*&gt;/.test(l))return `<span class="q">${l}</span>`;
+  if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(raw))return `<span class="m">${l}</span>`;
+  return l.replace(/^(\s*)([-*+]|\d+\.)(\s)/,'$1<span class="m">$2</span>$3').replace(/(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\n]+\*)|(\[[^\]]+\]\([^)]*\))/g,(m,c,b,i,k)=>`<span class="${c?"c":b?"b":i?"i":"l"}">${m}</span>`)});
+ return out.join("\n")+"\n "}
+let mdMode=false;
+function mdToggle(){const ta=$("#body");if(!ta)return;const bar=document.createElement("div");bar.className="seg";bar.style.alignSelf="flex-start";
+ bar.innerHTML='<button data-md="0">Modifica</button><button data-md="1">Anteprima</button>';
+ const wrap=document.createElement("div"),pre=document.createElement("pre"),pv=document.createElement("div");wrap.className="ew";pre.className="hl";pre.setAttribute("aria-hidden","true");pv.className="md";pv.id="mdv";
+ ta.before(wrap);wrap.append(pre,ta);wrap.after(pv);wrap.before(bar);ta.style.flex="none";
+ const paint=()=>{pre.innerHTML=hl(ta.value);pre.scrollTop=ta.scrollTop};ta._hl=paint;
+ ta.addEventListener("input",paint);ta.addEventListener("scroll",()=>{pre.scrollTop=ta.scrollTop});
+ const set=on=>{mdMode=on;bar.querySelectorAll("button").forEach(b=>b.classList.toggle("on",(b.dataset.md==="1")===on));wrap.style.display=on?"none":"";if(on)pv.innerHTML=md(ta.value);else paint();pv.style.display=on?"":"none"};
+ bar.onclick=e=>{const b=e.target.closest("button");if(b)set(b.dataset.md==="1")};pv.onclick=e=>{if(e.target.closest("a"))e.preventDefault()};set(mdMode)}
 /* ---------- skill ---------- */
 const TPL=s=>`---\nname: ${s||"nome-skill"}\ndescription: Quando usare questa skill (una frase chiara: i provider la leggono per decidere se attivarla)\n---\n\n# Titolo\n\nIstruzioni per l'agente…\n`;
 function pvDots(s){return `<div class="pvs">`+S.targets.filter(t=>t.active).map(t=>{const ov=s.overrides[t.id],eff=ov??s.enabled,d=t.diffs.find(x=>x.kind==="skill"&&x.slug===s.slug);
@@ -199,8 +252,8 @@ function vSkills(){
  if(newSkill){ed.innerHTML=`<div class="bar"><h2>Nuova skill</h2><span class="sp"></span><button class="b ghost" id="cancel">Annulla</button><button class="b pri" id="save" disabled>Crea</button></div>
   <input type="text" id="slug" placeholder="nome-skill  (minuscole, numeri, - e _)" aria-label="Nome" class="mono"><textarea id="body" spellcheck="false">${esc(TPL())}</textarea><div class="foot">Verrà creata disattivata: attivala con l'interruttore per distribuirla ai provider.</div>`;
   bind(async()=>{const slug=$("#slug").value.trim();if(await act("/api/skill",{slug,isNew:true,content:$("#body").value},"Skill creata")){dirty=false;selSkill=slug;newSkill=false;render()}});
-  $("#save").disabled=false;$("#slug").focus();
-  $("#slug").oninput=e=>{dirty=true;const b=$("#body");if(b.value.startsWith("---\nname:"))b.value=b.value.replace(/^name:.*$/m,"name: "+(e.target.value||"nome-skill"))};
+  $("#save").disabled=false;$("#slug").focus();mdToggle();
+  $("#slug").oninput=e=>{dirty=true;const b=$("#body");if(b.value.startsWith("---\nname:"))b.value=b.value.replace(/^name:.*$/m,"name: "+(e.target.value||"nome-skill"));b._hl&&b._hl()};
   $("#cancel").onclick=()=>go(()=>{newSkill=false;selSkill=S.skills[0]?.slug;render()});
  }else if(cur){const where=S.targets.filter(t=>t.active&&(cur.overrides[t.id]??cur.enabled)).map(t=>t.label),src=cur.source;
   if(fileSel.slug!==cur.slug)fileSel={slug:cur.slug,path:"SKILL.md"};
@@ -215,8 +268,9 @@ function vSkills(){
    $$("#ftabs [data-ft]").forEach(b=>b.onclick=()=>{if(b.dataset.ft!==fileSel.path)go(()=>{fileSel={slug:cur.slug,path:b.dataset.ft};vSkills()})});
    $("#addf").onclick=()=>go(()=>dialog(`<h3>Nuovo file</h3><div class="mute">Percorso relativo dentro la skill, per esempio <code>scripts/helper.py</code> o <code>reference.md</code>.</div><input type="text" id="np" class="mono" placeholder="scripts/helper.py" aria-label="Percorso"><div class="acts"><button class="b ghost" data-close="0">Annulla</button><button class="b pri" data-close="1">Crea</button></div>`,(m,cl)=>{const i=m.querySelector("#np");i.focus();const ok=m.querySelector("[data-close='1']");i.onkeydown=e=>{if(e.key==="Enter")ok.click()};ok.onclick=async()=>{const path=i.value.trim();if(await act("/api/skill/file/save",{slug:cur.slug,path,content:""},"File creato")){fileSel={slug:cur.slug,path};cl(true);render()}}}))};
   paintTabs();
+  if(/\.(md|markdown)$/i.test(fileSel.path))mdToggle();
   call("/api/skill/files",{slug:cur.slug}).then(l=>{skillFiles={slug:cur.slug,list:l};if(selSkill===cur.slug&&$("#ftabs"))paintTabs()}).catch(()=>{});
-  if(!main){const ta=$("#body");ta.disabled=true;call("/api/skill/file",{slug:cur.slug,path:fileSel.path}).then(r=>{ta.value=r.content;ta.disabled=false}).catch(e=>{toast(String(e),true);fileSel={slug:cur.slug,path:"SKILL.md"};vSkills()})}
+  if(!main){const ta=$("#body");ta.disabled=true;call("/api/skill/file",{slug:cur.slug,path:fileSel.path}).then(r=>{ta.value=r.content;ta.disabled=false;if(ta._hl)ta._hl();if(mdMode&&$("#mdv"))$("#mdv").innerHTML=md(ta.value)}).catch(e=>{toast(String(e),true);fileSel={slug:cur.slug,path:"SKILL.md"};vSkills()})}
   bind(async()=>{const msg="Salvato"+(where.length?" e propagato":"");const ok=main?await act("/api/skill",{slug:cur.slug,content:$("#body").value},msg):await act("/api/skill/file/save",{slug:cur.slug,path:fileSel.path,content:$("#body").value},msg);if(ok)dirty=false});
   if($("#upd"))$("#upd").onclick=()=>go(()=>checkUpdates(cur.slug));
   if($("#delf"))$("#delf").onclick=async()=>{if(await ask({title:`Eliminare «${fileSel.path}»?`,body:"Il file viene rimosso dalla skill e da tutti i provider.",ok:"Elimina file",danger:true})){dirty=false;const p=fileSel.path;fileSel={slug:cur.slug,path:"SKILL.md"};await act("/api/skill/file/delete",{slug:cur.slug,path:p},"File eliminato")}};
@@ -238,7 +292,8 @@ function vPrompts(){
  if(newPrompt||cur){const p=cur||{name:"",text:""};
   ed.innerHTML=`<div class="bar"><h2 style="font-family:inherit">${newPrompt?"Nuovo prompt":esc(p.name)}</h2>${p.active?'<span class="chip inv">attivo</span>':""}<span id="dirty" class="chip inv" style="visibility:hidden">modificato</span><span class="sp"></span>${newPrompt?'<button class="b ghost" id="cancel">Annulla</button>':'<button class="b ghost" id="del">Elimina</button>'}<button class="b pri" id="save" disabled>${newPrompt?"Crea":"Salva"} <span class="kbd" style="color:inherit;border-color:currentColor;opacity:.6">⌘S</span></button></div>
   <input type="text" id="nm" placeholder="Nome del prompt" value="${esc(p.name)}" aria-label="Nome"><textarea id="body" spellcheck="false" placeholder="Testo del system prompt / istruzioni globali…" aria-label="Testo">${esc(p.text)}</textarea>
-  <div class="foot"><span>${p.text.length} caratteri</span><span class="sp"></span><span>Scritto in un blocco gestito di CLAUDE.md, GEMINI.md e AGENTS.md. Il resto dei file non viene toccato.</span></div>`;
+  <div class="foot"><span>${p.text.length} caratteri</span></div>`;
+  mdToggle();
   const mk=()=>{dirty=true;$("#save").disabled=false;$("#dirty").style.visibility="visible"};$("#body").oninput=mk;$("#nm").oninput=mk;
   if(newPrompt){$("#nm").focus();$("#cancel").onclick=()=>go(()=>{newPrompt=false;selPrompt=S.prompts[0]?.id;render()})}
   $("#save").onclick=async()=>{const name=$("#nm").value;if(await act("/api/prompt",{id:cur?.id,name,text:$("#body").value},p.active?"Salvato e propagato":"Salvato")){dirty=false;if(newPrompt){selPrompt=S.prompts.find(x=>x.name===name.trim())?.id;newPrompt=false}render()}};
@@ -305,7 +360,7 @@ let LANGV="it";const LOCALE=()=>LANGV==="it"?"it-IT":"en-US";
 const pl=(n,a,b)=>n===1?a:b;
 const EN={
 "Sezioni":"Sections","Tutto allineato":"All in sync","Nessun sync ancora":"No sync yet","Vedi le differenze":"See differences","Impostazioni":"Settings",
-"Chiudi":"Close","Annulla":"Cancel","Conferma":"Confirm","Modifiche non salvate":"Unsaved changes","Se continui andranno perse.":"If you continue they will be lost.","Scarta le modifiche":"Discard changes",
+"Chiudi":"Close","Modifica":"Edit","Anteprima":"Preview","Annulla":"Cancel","Conferma":"Confirm","Modifiche non salvate":"Unsaved changes","Se continui andranno perse.":"If you continue they will be lost.","Scarta le modifiche":"Discard changes",
 "Già tutto allineato":"Already in sync","Cerca  ⌘K":"Search  ⌘K","Importa…":"Import…","+ Nuova":"+ New","+ Nuovo":"+ New","Cerca skill":"Search skills","Cerca":"Search",
 "Tutte":"All","Attive":"Enabled","Disattive":"Disabled","Nessun risultato":"No results","Nessuna skill":"No skills","Cambia filtro o ricerca.":"Change the filter or search.",
 "Crea la tua prima skill o importa quelle che hai già nei provider.":"Create your first skill or import the ones you already have in your providers.",
