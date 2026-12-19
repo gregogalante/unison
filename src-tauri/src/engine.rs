@@ -455,6 +455,7 @@ fn sync(s: &State, force: &[(String, String)]) -> Value {
             if e["kind"] == "skill" {
                 let dst = home().join(sk).join(slug);
                 let forced = force.iter().any(|(t, sl)| t == tid && sl == slug);
+                #[allow(clippy::collapsible_match)]
                 match st {
                     "missing" | "outdated" => {
                         if done.insert((sk.to_string(), slug.to_string())) {
