@@ -8,7 +8,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -1904,6 +1904,18 @@ fn backups_clean(body: &Value) -> Result<Value, String> {
     Ok(json!({"deleted": deleted}))
 }
 fn open_folder(body: &Value) -> Result<Value, String> {
+    let url = match s(body, "what") {
+        "headroom" => Some(HEADROOM_REPO.to_string()),
+        "headroom-dashboard" => Some(format!("{HEADROOM_URL}/dashboard")),
+        _ => None,
+    };
+    if let Some(url) = url {
+        Command::new("open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(json!({}));
+    }
     let p = match s(body, "what") {
         "data" => data_dir(),
         "backups" => backups_dir(),
@@ -1915,6 +1927,117 @@ fn open_folder(body: &Value) -> Result<Value, String> {
         .spawn()
         .map_err(|e| e.to_string())?;
     Ok(json!({}))
+}
+
+// ---------- Headroom (proxy di compressione, opzionale) ----------
+const HEADROOM_URL: &str = "http://127.0.0.1:8787";
+const HEADROOM_REPO: &str = "https://github.com/headroomlabs-ai/headroom";
+
+/// Le app GUI hanno un PATH minimo: cerca anche nei percorsi usuali.
+fn headroom_bin() -> Option<PathBuf> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .map(PathBuf::from)
+        .collect();
+    dirs.extend(
+        [
+            format!("{home}/.local/bin"),
+            "/opt/homebrew/bin".into(),
+            "/usr/local/bin".into(),
+        ]
+        .map(PathBuf::from),
+    );
+    dirs.into_iter()
+        .map(|d| d.join("headroom"))
+        .find(|p| p.is_file())
+}
+
+fn headroom_get(path: &str) -> Option<Value> {
+    let out = Command::new("curl")
+        .args(["-s", "-f", "-m", "3", &format!("{HEADROOM_URL}{path}")])
+        .output()
+        .ok()?;
+    serde_json::from_slice(&out.stdout).ok()
+}
+
+/// Riduce health + stats del proxy ai soli campi mostrati dalla UI.
+fn headroom_view(
+    bin: Option<&Path>,
+    version: Option<String>,
+    health: Option<&Value>,
+    stats: Option<&Value>,
+) -> Value {
+    let running = health.map(|h| h["status"] == "healthy").unwrap_or(false);
+    let mut v = json!({
+        "installed": bin.is_some(),
+        "path": bin.map(|p| p.display().to_string()),
+        "version": version,
+        "running": running,
+        "url": HEADROOM_URL,
+        "uptime": health.and_then(|h| h["uptime_seconds"].as_u64()),
+        "mode": health.and_then(|h| h["config"]["mode"].as_str()),
+    });
+    if let Some(st) = stats {
+        let c = &st["summary"]["compression"];
+        let l = &st["persistent_savings"]["lifetime"];
+        v["stats"] = json!({
+            "requests": st["summary"]["api_requests"],
+            "compressedRequests": c["requests_compressed"],
+            "avgPct": c["avg_compression_pct"],
+            "bestPct": c["best_compression_pct"],
+            "tokensBefore": c["total_tokens_before"],
+            "tokensRemoved": c["total_tokens_removed"],
+            "lifetimeRequests": l["requests"],
+            "lifetimeTokensSaved": l["tokens_saved"],
+            "lifetimeUsdSaved": l["compression_savings_usd"],
+            "cacheReadTokens": l["cache_read_tokens"],
+        });
+    }
+    v
+}
+
+fn headroom_status() -> Value {
+    let bin = headroom_bin();
+    // la versione non cambia a runtime e `--version` è lento (Python): una volta sola
+    static VERSION: OnceLock<Option<String>> = OnceLock::new();
+    let version = VERSION
+        .get_or_init(|| {
+            let out = Command::new(bin.as_ref()?).arg("--version").output().ok()?;
+            String::from_utf8_lossy(&out.stdout)
+                .split_whitespace()
+                .last()
+                .map(str::to_string)
+        })
+        .clone();
+    let health = headroom_get("/health");
+    let stats = health.as_ref().and_then(|_| headroom_get("/stats"));
+    headroom_view(bin.as_deref(), version, health.as_ref(), stats.as_ref())
+}
+
+fn headroom_start() -> Result<Value, String> {
+    use std::os::unix::process::CommandExt;
+    if headroom_get("/health").is_some() {
+        return Ok(headroom_status());
+    }
+    let bin = headroom_bin().ok_or("Headroom non è installato")?;
+    // processo separato: il proxy resta attivo anche se Unison viene chiuso
+    Command::new(bin)
+        .arg("proxy")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if headroom_get("/health").is_some() {
+            return Ok(headroom_status());
+        }
+    }
+    Err("Il proxy Headroom non risponde dopo l'avvio".into())
 }
 
 fn norm_skill(slug: &str, content: &str) -> Result<String, String> {
@@ -1980,6 +2103,8 @@ pub fn api(path: &str, body: Value) -> Result<Value, String> {
         "/api/settings/info" => return settings_info(),
         "/api/backups/clean" => return backups_clean(&body),
         "/api/open" => return open_folder(&body),
+        "/api/headroom/status" => return Ok(headroom_status()),
+        "/api/headroom/start" => return headroom_start(),
         "/api/gh/scan" => return gh_scan(&body),
         "/api/gh/check" => return gh_check(&body),
         _ => {}
@@ -3257,6 +3382,15 @@ mod tests {
             0
         );
         assert!(api("/api/open", json!({"what": "../etc"})).is_err());
+        // headroom: riduzione di health/stats
+        let h = json!({"status": "healthy", "uptime_seconds": 5, "config": {"mode": "cache"}});
+        let st = json!({"summary": {"api_requests": 3, "compression": {"requests_compressed": 2, "avg_compression_pct": 1.5}},
+            "persistent_savings": {"lifetime": {"tokens_saved": 99}}});
+        let v = headroom_view(None, None, Some(&h), Some(&st));
+        assert_eq!(v["installed"], false);
+        assert_eq!(v["running"], true);
+        assert_eq!(v["stats"]["lifetimeTokensSaved"], 99);
+        assert_eq!(headroom_view(None, None, None, None)["running"], false);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

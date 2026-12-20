@@ -137,10 +137,10 @@ const fmtTime=t=>t?new Date(t*1000).toLocaleTimeString(LOCALE(),{hour:"2-digit",
 
 /* ---------- shell ---------- */
 async function init(){S=await call("/api/state");applyPrefs();startGitPoll();if(S.skills.length)selSkill=S.skills[0].slug;if(S.prompts.length)selPrompt=(S.prompts.find(p=>p.active)||S.prompts[0]).id;render()}
-function render(){rail();({skills:vSkills,prompts:vPrompts,providers:vProviders,settings:vSettings})[tab]()}
+function render(){rail();({skills:vSkills,prompts:vPrompts,providers:vProviders,headroom:vHeadroom,settings:vSettings})[tab]()}
 function rail(){
  const ap=S.prompts.find(p=>p.active),n=S.diffCount,ls=fmtTime(S.lastSync);
- const nav=[["skills","Skill",S.skills.filter(s=>s.enabled).length+"/"+S.skills.length],["prompts","System prompt",ap?"1":"—"],["providers","Provider",S.targets.filter(t=>t.active).length],["settings","Impostazioni",""]];
+ const nav=[["skills","Skill",S.skills.filter(s=>s.enabled).length+"/"+S.skills.length],["prompts","System prompt",ap?"1":"—"],["providers","Provider",S.targets.filter(t=>t.active).length],["headroom","Headroom",HR?(HR.running?"on":"off"):""],["settings","Impostazioni",""]];
  $("#rail").innerHTML=`<div class="brand">${LOGO}unison</div><nav class="nav" aria-label="Sezioni">${nav.map(([k,l,c],i)=>`<button data-go="${k}" class="${k===tab?"on":""}">${ICON[k]}${l}<span class="n">${c}</span></button>`).join("")}</nav><div class="rail-sp"></div>
  <div class="status">${S.git&&S.git.connected?`<div class="row" style="font-size:11.5px;margin-bottom:6px"><i class="dot ${S.git.error?"hollow":""}"></i><span class="mute">Git · ${S.git.pushing?"invio in corso…":S.git.error?"errore":S.git.auto?"automatico":"manuale"}</span></div>`:""}${n?`<button data-go="providers" title="Vedi le differenze"><b><i class="dot hollow"></i>${n} ${n===1?"differenza":"differenze"}</b><small>Premi Sync per allineare${ls?` · ultimo sync ${ls}`:""}</small></button>`:`<b><i class="dot"></i>Tutto allineato</b><small>${ls?`Ultimo sync ${ls}`:"Nessun sync ancora"}</small>`}</div>
  <button class="b pri" id="sync" style="justify-content:center">⟳ Sync <span class="kbd" style="color:inherit;border-color:currentColor;opacity:.6">⇧⌘S</span></button>`;
@@ -440,7 +440,7 @@ const EN={
 "Dai un nome al prompt":"Give the prompt a name","Esiste già una skill con questo nome":"A skill with this name already exists","In archivio esiste già una skill con questo nome":"A skill with this name already exists in the archive",
 "Questa skill è gestita da Unison: disattivala dall'archivio":"This skill is managed by Unison: disable it from the archive","Nome non valido: usa minuscole, numeri, - e _ (max 64)":"Invalid name: use lowercase letters, digits, - and _ (max 64)",
 "File binario o troppo grande: non modificabile da qui":"Binary or too large file: cannot be edited here","File binario: non modificabile da qui":"Binary file: cannot be edited here","File illeggibile":"File unreadable","File troppo grande (max 1 MB)":"File too large (max 1 MB)",
-"SKILL.md si salva dall'editor principale":"SKILL.md is saved from the main editor","SKILL.md non si può eliminare: elimina la skill":"SKILL.md cannot be deleted: delete the skill","File non consentito":"File not allowed","operazione sconosciuta":"unknown operation","Cartella sconosciuta":"Unknown folder",
+"SKILL.md si salva dall'editor principale":"SKILL.md is saved from the main editor","SKILL.md non si può eliminare: elimina la skill":"SKILL.md cannot be deleted: delete the skill","File non consentito":"File not allowed","operazione sconosciuta":"unknown operation","Cartella sconosciuta":"Unknown folder","Headroom non è installato":"Headroom is not installed","Il proxy Headroom non risponde dopo l'avvio":"Headroom proxy does not respond after start","non installato":"not installed","proxy attivo":"proxy running","proxy fermo":"proxy stopped","Controllo in corso…":"Checking…","Installato":"Installed","Proxy attivo":"Proxy running","Proxy fermo":"Proxy stopped","Avvia il proxy per comprimere il contesto.":"Start the proxy to compress context.","Avvia proxy":"Start proxy","Avvio in corso…":"Starting…","Aggiorna":"Refresh","modalità":"mode","Proxy locale che comprime il contesto inviato ai modelli per risparmiare token.":"Local proxy that compresses the context sent to models to save tokens.","Stato":"Status","Installa con":"Install with",", poi torna qui.":", then come back here.","Progetto ↗":"Project ↗","Dashboard ↗":"Dashboard ↗","Sessione corrente":"Current session","Totale storico":"Lifetime total","Richieste":"Requests","Compresse":"Compressed","Compressione media":"Avg compression","Token rimossi":"Tokens removed","Token risparmiati":"Tokens saved","Risparmio":"Savings","Token da cache":"Cache tokens","Comprime il contesto inviato ai modelli per risparmiare token. Installa con":"Compresses the context sent to models to save tokens. Install with",
 "La skill deve iniziare con un blocco frontmatter (--- name / description ---)":"The skill must start with a frontmatter block (--- name / description ---)","Manca 'description' nel frontmatter: serve ai provider per decidere quando usare la skill":"Missing 'description' in frontmatter: providers need it to decide when to use the skill",
 "Tema non valido":"Invalid theme","Lingua non valida":"Invalid language","Collega prima un repository":"Connect a repository first","Nessun repository collegato":"No repository connected",
 "esiste opencode.jsonc (con commenti): modifica le regole a mano":"opencode.jsonc exists (with comments): edit the rules by hand","la chiave 'permissions' di opencode.json ha un formato inatteso":"the 'permissions' key in opencode.json has an unexpected format","la chiave 'plugins' di config.json ha un formato inatteso":"the 'plugins' key in config.json has an unexpected format",
@@ -546,7 +546,7 @@ async function vSettings(){
   ${setRow("Backup dei file modificati o eliminati",`${SI.backupsCount} ${SI.backupsCount===1?"elemento":"elementi"} · ${fmtBytes(SI.backupsBytes)} · <code>backups/</code>`,`<button class="b ghost sm" data-open="backups">Apri</button><select id="bd" aria-label="Giorni"><option value="0">Tutti</option><option value="7">Più vecchi di 7 giorni</option><option value="30" selected>Più vecchi di 30 giorni</option><option value="90">Più vecchi di 90 giorni</option></select><button class="b ghost sm" id="bc" ${SI.backupsCount?"":"disabled"}>Elimina</button>`)}</div>
  <div class="card"><div class="line" style="background:var(--bg2);font-weight:600">Informazioni</div>
   ${setRow("Unison "+esc(SI.version),"Tiene allineati skill e system prompt su Claude Code, Antigravity, OpenCode e Codex.","")}
-  ${setRow("Scorciatoie","",`<span class="mute" style="font-size:12px"><span class="kbd">⌘1–4</span> sezioni · <span class="kbd">⌘N</span> nuovo · <span class="kbd">⌘S</span> salva · <span class="kbd">⇧⌘S</span> sync · <span class="kbd">⌘K</span> cerca · <span class="kbd">⌘,</span> impostazioni</span>`)}</div></div>`;
+  ${setRow("Scorciatoie","",`<span class="mute" style="font-size:12px"><span class="kbd">⌘1–5</span> sezioni · <span class="kbd">⌘N</span> nuovo · <span class="kbd">⌘S</span> salva · <span class="kbd">⇧⌘S</span> sync · <span class="kbd">⌘K</span> cerca · <span class="kbd">⌘,</span> impostazioni</span>`)}</div></div>`;
  const save=async(o)=>{if(await act("/api/settings/save",o)){applyPrefs();render()}};
  $$("#th button").forEach(b=>b.onclick=()=>save({theme:b.dataset.v}));
  $$("#lg button").forEach(b=>b.onclick=()=>save({lang:b.dataset.v}));
@@ -566,6 +566,43 @@ async function vSettings(){
   $("#gd").onclick=async()=>{if(await ask({title:"Scollegare il repository?",body:"Unison smette di salvare su Git. I dati locali e il repository remoto restano come sono.",ok:"Scollega"}))act("/api/git/disconnect",{},"Repository scollegato")};
  }
 }
+const fmtN=n=>Number(n||0).toLocaleString(LOCALE());
+const HRICON='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5h12M4.5 8h7M7 12.5h2"/></svg>';
+ICON.headroom=HRICON;
+let HR=null,hrBusy=false;
+async function vHeadroom(){
+ $("#view").innerHTML=`<div class="page" style="max-width:none"><div class="row" style="justify-content:space-between"><h2>Headroom</h2><div class="row"><button class="b ghost sm" id="hrd" hidden>Dashboard ↗</button><button class="b ghost sm" id="hrl" title="github.com/headroomlabs-ai/headroom">Progetto ↗</button></div></div><div class="mute" style="font-size:12.5px;margin-top:4px">Proxy locale che comprime il contesto inviato ai modelli per risparmiare token.</div><div id="hrb" style="margin-top:16px"></div></div>`;
+ const open=what=>()=>call("/api/open",{what}).catch(e=>toast(String(e),true));
+ $("#hrl").onclick=open("headroom");$("#hrd").onclick=open("headroom-dashboard");
+ if(HR)paintHeadroom();else $("#hrb").innerHTML='<div class="mute">Controllo in corso…</div>';
+ await refreshHeadroom()}
+async function refreshHeadroom(start){
+ try{HR=await call(start?"/api/headroom/start":"/api/headroom/status")}catch(e){toast(String(e),true);if(start){try{HR=await call("/api/headroom/status")}catch(_){}}}
+ rail();if(tab==="headroom"&&!$("#modal.on"))paintHeadroom()}
+function paintHeadroom(){
+ const h=HR;if(!h||!$("#hrb"))return;
+ $("#hrd").hidden=!h.running;
+ const row=(t,d,c="")=>`<div class="line"><div style="flex:1;min-width:240px"><b>${t}</b>${d?`<div class="mute" style="font-size:12px">${d}</div>`:""}</div>${c}</div>`;
+ const chip=`<span class="chip ${h.running?"inv":""}">${!h.installed?"non installato":h.running?"proxy attivo":"proxy fermo"}</span>`;
+ let b=`<div class="card"><div class="line" style="background:var(--bg2);font-weight:600">Stato ${chip}</div>`;
+ if(!h.installed)b+=row("Headroom non è installato","Installa con <code>pip install \"headroom-ai[all]\"</code>, poi torna qui.");
+ else{
+  b+=row("Installato"+(h.version?` <span class="mute">${esc(h.version)}</span>`:""),`<code>${esc(h.path)}</code>`);
+  b+=h.running?row("Proxy attivo",`<code>${esc(h.url)}</code> · <span>modalità</span> <code>${esc(h.mode||"—")}</code>`)
+   :row("Proxy fermo","Avvia il proxy per comprimere il contesto.",`<button class="b" id="hrst" ${hrBusy?"disabled":""}>${hrBusy?"Avvio in corso…":"Avvia proxy"}</button>`);
+ }
+ b+="</div>";
+ const st=h.stats;
+ if(h.running&&st){
+  const tile=(l,v)=>`<div class="line" style="flex:1;min-width:160px;display:block;border:0"><div class="mute" style="font-size:12px">${l}</div><div style="font-size:22px;font-weight:600">${v}</div></div>`;
+  const usd=(st.lifetimeUsdSaved||0).toLocaleString(LOCALE(),{style:"currency",currency:"USD"});
+  b+=`<div class="card"><div class="line" style="background:var(--bg2);font-weight:600">Sessione corrente</div><div class="row wrap">${tile("Richieste",fmtN(st.requests))}${tile("Compresse",fmtN(st.compressedRequests))}${tile("Compressione media",(st.avgPct??0)+"%")}${tile("Token rimossi",fmtN(st.tokensRemoved))}</div></div>
+  <div class="card"><div class="line" style="background:var(--bg2);font-weight:600">Totale storico</div><div class="row wrap">${tile("Richieste",fmtN(st.lifetimeRequests))}${tile("Token risparmiati",fmtN(st.lifetimeTokensSaved))}${tile("Risparmio",usd)}${tile("Token da cache",fmtN(st.cacheReadTokens))}</div></div>`;
+ }
+ $("#hrb").innerHTML=b;
+ const s=$("#hrst");if(s)s.onclick=()=>{hrBusy=true;paintHeadroom();refreshHeadroom(true).finally(()=>{hrBusy=false;if(tab==="headroom")paintHeadroom()})};
+}
+setInterval(()=>{if(tab==="headroom"&&!hrBusy&&!busy&&!$("#modal.on"))refreshHeadroom()},5000);
 async function gitConnect(url,branch){
  if(!url){toast("Inserisci l'indirizzo del repository",true);return}
  const ns=S.skills.length,np=S.prompts.length;
@@ -585,7 +622,7 @@ document.addEventListener("keydown",e=>{const m=e.metaKey||e.ctrlKey;if(!m||$("#
  else if(k==="s"){const b=$("#save");if(b&&!b.disabled){e.preventDefault();b.click()}else if(b)e.preventDefault()}
  else if(k==="n"&&$("#new")){e.preventDefault();$("#new").click()}
  else if(k==="k"||k==="f"){const i=$("#q")||$("#pq");if(i){e.preventDefault();i.focus();i.select()}}
- else if(["1","2","3","4"].includes(k)){e.preventDefault();go(()=>{tab=["skills","prompts","providers","settings"][+k-1];render()})}
+ else if(["1","2","3","4","5"].includes(k)){e.preventDefault();go(()=>{tab=["skills","prompts","providers","headroom","settings"][+k-1];render()})}
  else if(k===","){e.preventDefault();go(()=>{tab="settings";render()})}});
 init().catch(e=>toast(String(e),true));
 </script></body></html>
