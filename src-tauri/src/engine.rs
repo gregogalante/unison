@@ -5,11 +5,17 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::io::{ErrorKind, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+mod backup;
+mod headroom;
+mod items;
+use backup::{backup_archive, backup_file, backup_skill};
 
 static LOCK: Mutex<()> = Mutex::new(());
 const MARKER: &str = ".unison";
@@ -62,17 +68,29 @@ fn backups_dir() -> PathBuf {
 struct State {
     enabled_skills: Vec<String>,
     active_prompt: Option<String>,
-    targets: BTreeMap<String, bool>,
     /// override per provider: provider -> skill -> attiva/disattiva (assente = segue l'interruttore globale)
     overrides: BTreeMap<String, BTreeMap<String, bool>>,
     /// override del prompt per provider: id prompt, oppure "" = nessun prompt (assente = segue il globale)
     prompt_overrides: BTreeMap<String, String>,
-    /// timestamp (secondi) dell'ultimo sync che ha modificato qualcosa o richiesto a mano
-    last_sync: u64,
     /// skill/plugin che l'utente ha spento su un provider (provider -> id)
     disabled: BTreeMap<String, Vec<String>>,
+    /// comandi, subagent e server MCP: tipo -> nome -> dove sono attivi
+    items: BTreeMap<String, BTreeMap<String, items::Activation>>,
+    /// parte legata a questo Mac: sta in local.json, fuori dal backup su Git.
+    /// In lettura accetta ancora i campi che la 1.0.0 teneva in state.json.
+    #[serde(flatten, skip_serializing)]
+    local: Local,
+}
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default, rename_all = "camelCase")]
+struct Local {
+    targets: BTreeMap<String, bool>,
+    /// timestamp (secondi) dell'ultimo sync che ha modificato qualcosa o richiesto a mano
+    last_sync: u64,
     /// ultimo insieme di id che Unison ha scritto nelle config del provider (per poterli ripristinare)
     applied: BTreeMap<String, Vec<String>>,
+    /// impronta di ciò che Unison ha scritto: provider -> "tipo/nome" -> hash
+    deployed: BTreeMap<String, BTreeMap<String, String>>,
 }
 #[derive(Serialize, Deserialize, Clone)]
 struct Prompt {
@@ -83,23 +101,152 @@ struct Prompt {
 fn read(p: &Path) -> Option<String> {
     fs::read_to_string(p).ok()
 }
-fn write(p: &Path, t: &str) -> Result<(), String> {
+/// None se il file non esiste; errore se c'è ma non si legge (mai scambiarlo per vuoto).
+fn read_opt(p: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(p) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {}", p.display(), e)),
+    }
+}
+fn write(p: &Path, t: impl AsRef<[u8]>) -> Result<(), String> {
+    write_mode(p, t, None)
+}
+/// Scrittura atomica: segue i collegamenti simbolici e conserva i permessi del file esistente.
+fn write_mode(p: &Path, t: impl AsRef<[u8]>, mode: Option<u32>) -> Result<(), String> {
+    let p = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     if let Some(d) = p.parent() {
         fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
+    let mode = mode.or_else(|| {
+        fs::metadata(&p)
+            .ok()
+            .map(|m| m.permissions().mode() & 0o777)
+    });
     let tmp = p.with_extension("tmp-unison");
-    fs::write(&tmp, t).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, p).map_err(|e| e.to_string())
+    let _ = fs::remove_file(&tmp);
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode.unwrap_or(0o644))
+        .open(&tmp)
+        .map_err(|e| e.to_string())?;
+    f.write_all(t.as_ref()).map_err(|e| e.to_string())?;
+    if let Some(m) = mode {
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(m)).map_err(|e| e.to_string())?;
+    }
+    fs::rename(&tmp, &p).map_err(|e| e.to_string())
 }
+
+/// File dell'archivio: se uno è illeggibile ci si ferma, altrimenti il salvataggio
+/// successivo lo sostituirebbe con dati vuoti.
+const STORES: [&str; 6] = [
+    "state.json",
+    "local.json",
+    "prompts.json",
+    "settings.json",
+    items::MCP_FILE,
+    items::SECRETS_FILE,
+];
+fn store_valid(name: &str, text: &str) -> bool {
+    match name {
+        "state.json" => serde_json::from_str::<State>(text).is_ok(),
+        "local.json" => serde_json::from_str::<Local>(text).is_ok(),
+        "prompts.json" => serde_json::from_str::<BTreeMap<String, Prompt>>(text).is_ok(),
+        "settings.json" => serde_json::from_str::<Settings>(text).is_ok(),
+        _ => items::store_valid(name, text),
+    }
+}
+fn check_stores() -> Result<(), String> {
+    for name in STORES {
+        let p = data_dir().join(name);
+        let Ok(raw) = fs::read(&p) else {
+            read_opt(&p)?;
+            continue;
+        };
+        if std::str::from_utf8(&raw).is_ok_and(|t| store_valid(name, t)) {
+            continue;
+        }
+        let tag = format!("{:x}", Sha256::digest(&raw));
+        let copy = backups_dir().join(format!("corrupt-{}-{}", name, &tag[..10]));
+        write_mode(&copy, raw, Some(0o600))?;
+        return Err(format!(
+            "File dell'archivio danneggiato: {name}. Unison si è fermato per non perdere dati; una copia è nei backup."
+        ));
+    }
+    Ok(())
+}
+/// Recupera un file danneggiato: ultima versione salvata su Git, altrimenti si riparte da vuoto.
+fn reset_store(name: &str) -> Result<(), String> {
+    let p = data_dir().join(name);
+    if !STORES.contains(&name) || read(&p).is_some_and(|t| store_valid(name, &t)) {
+        return Err("Nome non valido".into());
+    }
+    match git(&["show", &format!("HEAD:{name}")]) {
+        Ok(t) if store_valid(name, &t) => return write(&p, t),
+        _ => fs::remove_file(&p).map_err(|e| e.to_string())?,
+    }
+    rebuild_from_providers(name)
+}
+/// Dopo un riavvio da vuoto il Sync toglierebbe dai provider tutto ciò che non risulta più attivo:
+/// si riparte invece da ciò che è già distribuito.
+fn rebuild_from_providers(name: &str) -> Result<(), String> {
+    let mut st = load_state();
+    match name {
+        "state.json" => {
+            st.enabled_skills = list_skills(&st)
+                .iter()
+                .map(|x| s(x, "slug").to_string())
+                .filter(|n| {
+                    PROVIDERS
+                        .iter()
+                        .any(|p| home().join(p.2).join(n).join(MARKER).is_file())
+                })
+                .collect();
+            st.active_prompt = load_prompts()
+                .into_iter()
+                .find(|(_, p)| {
+                    PROVIDERS
+                        .iter()
+                        .any(|t| prompt_state(&home().join(t.3), Some(&p.text)) == "ok")
+                })
+                .map(|(id, _)| id);
+            items::enable_deployed(&mut st);
+        }
+        // le voci restano nei provider come non gestite e si possono reimportare
+        items::MCP_FILE => {
+            for m in st.local.deployed.values_mut() {
+                m.retain(|k, _| !k.starts_with("mcp/"));
+            }
+        }
+        _ => return Ok(()),
+    }
+    save_state(&st)
+}
+
 fn load_state() -> State {
-    read(&data_dir().join("state.json"))
+    let mut s: State = read(&data_dir().join("state.json"))
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Some(l) =
+        read(&data_dir().join("local.json")).and_then(|t| serde_json::from_str(&t).ok())
+    {
+        s.local = l;
+    }
+    s
 }
 fn save_state(s: &State) -> Result<(), String> {
+    // prima la parte locale: senza, i campi migrati da state.json andrebbero persi
+    save_local(&s.local)?;
     write(
         &data_dir().join("state.json"),
-        &serde_json::to_string_pretty(s).unwrap(),
+        serde_json::to_string_pretty(s).unwrap(),
+    )
+}
+fn save_local(l: &Local) -> Result<(), String> {
+    write(
+        &data_dir().join("local.json"),
+        serde_json::to_string_pretty(l).unwrap(),
     )
 }
 fn load_prompts() -> BTreeMap<String, Prompt> {
@@ -110,7 +257,7 @@ fn load_prompts() -> BTreeMap<String, Prompt> {
 fn save_prompts(p: &BTreeMap<String, Prompt>) -> Result<(), String> {
     write(
         &data_dir().join("prompts.json"),
-        &serde_json::to_string_pretty(p).unwrap(),
+        serde_json::to_string_pretty(p).unwrap(),
     )
 }
 
@@ -146,7 +293,22 @@ fn frontmatter(text: &str) -> Option<BTreeMap<String, String>> {
                 out.insert(k, buf.join(" "));
                 continue;
             }
-            out.insert(k, v.trim_matches(|c| c == '"' || c == '\'').to_string());
+            // scalare su più righe: le righe rientrate continuano il valore
+            let mut v = v;
+            while !v.is_empty()
+                && !v.starts_with(['[', '{'])
+                && lines
+                    .get(i + 1)
+                    .is_some_and(|l| l.starts_with(' ') && !l.trim().is_empty())
+            {
+                i += 1;
+                v = format!("{} {}", v, lines[i].trim());
+            }
+            let plain = || v.trim_matches(|c| c == '"' || c == '\'').to_string();
+            out.insert(
+                k,
+                serde_json::from_str::<String>(&v).unwrap_or_else(|_| plain()),
+            );
         }
         i += 1;
     }
@@ -154,7 +316,10 @@ fn frontmatter(text: &str) -> Option<BTreeMap<String, String>> {
 }
 
 fn skip_name(n: &str, is_dir: bool) -> bool {
-    n == ".DS_Store" || n == MARKER || n == SRC_FILE || (is_dir && n.starts_with('.'))
+    n == ".DS_Store"
+        || n == MARKER
+        || n == SRC_FILE
+        || (is_dir && (n.starts_with('.') || n == "__pycache__"))
 }
 
 fn collect(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
@@ -203,15 +368,92 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn deploy_skill(src: &Path, dst: &Path) -> Result<(), String> {
+/// Cartella temporanea accanto a `dst`: si prepara lì e si scambia solo a copia riuscita.
+fn staging(dst: &Path) -> Result<PathBuf, String> {
+    let name = dst.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = dst.with_file_name(format!(".{name}.tmp-unison"));
+    if tmp.symlink_metadata().is_ok() {
+        fs::remove_dir_all(&tmp).map_err(|e| e.to_string())?;
+    }
+    Ok(tmp)
+}
+fn swap_in(tmp: &Path, dst: &Path) -> Result<(), String> {
     if dst.symlink_metadata().is_ok() {
         fs::remove_dir_all(dst).map_err(|e| e.to_string())?;
     }
-    copy_dir(src, dst)?;
+    fs::rename(tmp, dst).map_err(|e| e.to_string())
+}
+fn write_marker(dir: &Path) -> Result<(), String> {
     write(
-        &dst.join(MARKER),
-        "Gestita da Unison. Non modificare qui: modifica l'archivio nell'app.\n",
+        &dir.join(MARKER),
+        format!(
+            "Gestita da Unison. Non modificare qui: modifica l'archivio nell'app.\nhash: {}\n",
+            dir_hash(dir)
+        ),
     )
+}
+/// Impronta registrata alla distribuzione (assente nelle copie fatte dalla 1.0.0).
+fn marker_hash(dir: &Path) -> Option<String> {
+    read(&dir.join(MARKER))?
+        .lines()
+        .find_map(|l| l.strip_prefix("hash: ").map(String::from))
+}
+fn deploy_skill(src: &Path, dst: &Path) -> Result<(), String> {
+    let tmp = staging(dst)?;
+    copy_dir(src, &tmp)?;
+    write_marker(&tmp)?;
+    swap_in(&tmp, dst)
+}
+/// Cartelle nascoste e collegamenti non vengono mai distribuiti: se ci sono li ha aggiunti qualcun altro.
+fn has_extras(dir: &Path) -> bool {
+    fs::read_dir(dir).is_ok_and(|r| {
+        r.flatten().any(|e| match e.file_type() {
+            Ok(t) if t.is_symlink() => true,
+            Ok(t) if t.is_dir() => {
+                let n = e.file_name().to_string_lossy().to_string();
+                n.starts_with('.') || (n != "__pycache__" && has_extras(&e.path()))
+            }
+            _ => false,
+        })
+    })
+}
+fn skill_state(dst: &Path, src: &Path) -> &'static str {
+    if dst.symlink_metadata().is_err() {
+        return "missing";
+    }
+    if dst.is_symlink() {
+        return "conflict";
+    }
+    let (cur, same) = {
+        let h = dir_hash(dst);
+        let same = h == dir_hash(src);
+        (h, same)
+    };
+    if !dst.join(MARKER).is_file() {
+        // identica all'archivio (per esempio appena importata): Unison può prenderla in carico
+        return if same && !has_extras(dst) {
+            "outdated"
+        } else {
+            "conflict"
+        };
+    }
+    match marker_hash(dst) {
+        _ if same => "ok",
+        Some(h) if h != cur => "modified",
+        _ => "outdated",
+    }
+}
+/// Salva una copia nel provider prima di sostituirla o toglierla, se contiene qualcosa
+/// che non c'è già in archivio. Il ripristino la rimette in archivio.
+fn backup_deployed(dst: &Path, tid: &str, slug: &str) -> Result<(), String> {
+    let hash = dir_hash(dst);
+    let archive = skills_dir().join(slug);
+    let known = marker_hash(dst).as_ref() == Some(&hash) || hash == dir_hash(&archive);
+    if known && !has_extras(dst) {
+        return Ok(());
+    }
+    let owned = dst.join(MARKER).is_file();
+    backup_skill(dst, tid, if owned { &archive } else { dst })
 }
 fn new_id() -> String {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -252,7 +494,12 @@ fn active_targets(s: &State) -> BTreeMap<String, bool> {
     let det = detected();
     PROVIDERS
         .iter()
-        .map(|p| (p.0.to_string(), *s.targets.get(p.0).unwrap_or(&det[p.0])))
+        .map(|p| {
+            (
+                p.0.to_string(),
+                *s.local.targets.get(p.0).unwrap_or(&det[p.0]),
+            )
+        })
         .collect()
 }
 
@@ -352,17 +599,7 @@ fn plan(s: &State) -> Vec<Value> {
         let union = union_for(sk);
         for slug in &desired {
             let dst = sd.join(slug);
-            let st = if dst.symlink_metadata().is_err() {
-                "missing"
-            } else if dst.join(MARKER).is_file() && !dst.is_symlink() {
-                if dir_hash(&dst) == dir_hash(&skills_dir().join(slug)) {
-                    "ok"
-                } else {
-                    "outdated"
-                }
-            } else {
-                "conflict"
-            };
+            let st = skill_state(&dst, &skills_dir().join(slug));
             out.push(json!({"target": tid, "kind": "skill", "slug": slug, "state": st}));
         }
         if let (Ok(rd), false) = (fs::read_dir(&sd), orphan_dirs.contains(&sk)) {
@@ -371,7 +608,10 @@ fn plan(s: &State) -> Vec<Value> {
             names.sort_by_key(|e| e.file_name());
             for e in names {
                 let n = e.file_name().to_string_lossy().to_string();
-                if !union.contains(&n) && !e.path().is_symlink() && e.path().join(MARKER).is_file()
+                if !n.starts_with('.')
+                    && !union.contains(&n)
+                    && !e.path().is_symlink()
+                    && e.path().join(MARKER).is_file()
                 {
                     out.push(json!({"target": tid, "kind": "skill", "slug": n, "state": "orphan"}));
                 }
@@ -401,23 +641,12 @@ fn plan(s: &State) -> Vec<Value> {
             }
         }
     }
+    out.extend(items::plan(s, &act));
     out
 }
 
-fn backup_file(path: &Path) {
-    let Some(cur) = read(path) else { return };
-    let tag = format!("{:x}", Sha256::digest(cur.as_bytes()));
-    let dst = backups_dir().join(format!(
-        "{}.{}.bak",
-        path.file_name().unwrap().to_string_lossy(),
-        &tag[..10]
-    ));
-    if !dst.exists() {
-        let _ = write(&dst, &cur);
-    }
-}
 fn apply_prompt(path: &Path, desired: Option<&str>) -> Result<(), String> {
-    let cur = read(path).unwrap_or_default();
+    let cur = read_opt(path)?.unwrap_or_default();
     let rest = block_re()
         .replace(&cur, "")
         .trim_start_matches('\n')
@@ -428,25 +657,33 @@ fn apply_prompt(path: &Path, desired: Option<&str>) -> Result<(), String> {
     };
     if new.trim().is_empty() {
         if path.exists() {
-            backup_file(path);
+            backup_file(path)?;
             fs::remove_file(path).map_err(|e| e.to_string())?;
         }
         return Ok(());
     }
     if new != cur {
-        backup_file(path);
-        write(path, &format!("{}\n", new.trim_end_matches('\n')))?;
+        backup_file(path)?;
+        write(path, format!("{}\n", new.trim_end_matches('\n')))?;
     }
     Ok(())
 }
 
-fn sync(s: &State, force: &[(String, String)]) -> Value {
+/// (provider, tipo, nome) che l'utente ha deciso di sovrascrivere
+type Force = Vec<(String, String, String)>;
+
+/// `focus`: durante una modifica puntuale si segnalano solo i problemi di quell'elemento;
+/// None = segnalali tutti.
+fn sync(s: &State, force: &Force, focus: Option<&str>) -> Value {
     let prompts = load_prompts();
     let act = active_targets(s);
     let (mut changed, mut skipped) = (0, vec![]);
     let pl = plan(s);
     let mut done: BTreeSet<(String, String)> = BTreeSet::new();
-    for e in pl.iter().filter(|e| e["kind"] != "disable") {
+    for e in pl
+        .iter()
+        .filter(|e| e["kind"] == "skill" || e["kind"] == "prompt")
+    {
         let tid = e["target"].as_str().unwrap();
         let (_, label, sk, pr) = *PROVIDERS.iter().find(|p| p.0 == tid).unwrap();
         let slug = e["slug"].as_str().unwrap();
@@ -454,33 +691,41 @@ fn sync(s: &State, force: &[(String, String)]) -> Value {
         let res: Result<(), String> = (|| {
             if e["kind"] == "skill" {
                 let dst = home().join(sk).join(slug);
-                let forced = force.iter().any(|(t, sl)| t == tid && sl == slug);
-                #[allow(clippy::collapsible_match)]
+                let forced = force
+                    .iter()
+                    .any(|(t, k, sl)| t == tid && k == "skill" && sl == slug);
+                let loud = focus.is_none_or(|f| f == slug);
                 match st {
-                    "missing" | "outdated" => {
+                    "conflict" | "modified" if !forced => {
+                        if loud {
+                            skipped.push(if st == "conflict" {
+                                format!(
+                                    "{}: la skill «{}» esiste già e non è gestita dall'app",
+                                    label, slug
+                                )
+                            } else {
+                                format!("{}: «{}» è stata modificata nel provider: scegli quale versione tenere", label, slug)
+                            });
+                        }
+                    }
+                    "missing" | "outdated" | "conflict" | "modified" => {
                         if done.insert((sk.to_string(), slug.to_string())) {
+                            if st != "missing" {
+                                backup_deployed(&dst, tid, slug)?;
+                            }
                             deploy_skill(&skills_dir().join(slug), &dst)?;
                             changed += 1;
                         }
                     }
-                    "conflict" if forced => {
-                        copy_dir(
-                            &dst,
-                            &backups_dir().join(format!("{}-{}-{}", tid, slug, now())),
-                        )?;
-                        deploy_skill(&skills_dir().join(slug), &dst)?;
-                        changed += 1;
-                    }
-                    "conflict" => skipped.push(format!(
-                        "{}: la skill «{}» esiste già e non è gestita dall'app",
-                        label, slug
-                    )),
                     "orphan" => {
                         if done.insert((sk.to_string(), slug.to_string())) {
+                            backup_deployed(&dst, tid, slug)?;
                             fs::remove_dir_all(&dst).map_err(|e| e.to_string())?;
                             changed += 1;
                         }
                     }
+                    // allineata ma con impronta vecchia o assente: aggiornala
+                    _ if marker_hash(&dst) != Some(dir_hash(&dst)) => write_marker(&dst)?,
                     _ => {}
                 }
             } else if e["kind"] == "prompt" && st != "ok" {
@@ -518,6 +763,9 @@ fn sync(s: &State, force: &[(String, String)]) -> Value {
             }
         }
     }
+    let (n, sk) = items::sync(s, &pl, force, focus);
+    changed += n;
+    skipped.extend(sk);
     json!({"changed": changed, "skipped": skipped})
 }
 
@@ -555,7 +803,7 @@ fn full_state(report: Value) -> Value {
         }
     }
     let prompts: Vec<Value> = load_prompts().into_iter().map(|(k, v)| json!({"id": k, "name": v.name, "text": v.text, "active": s.active_prompt.as_deref() == Some(&k)})).collect();
-    json!({"skills": skills, "prompts": prompts, "targets": targets, "diffCount": diff_total, "promptOverrides": s.prompt_overrides, "lastSync": s.last_sync, "settings": {"theme": load_settings().theme, "lang": load_settings().lang}, "git": git_view(&load_settings()), "report": report, "dataDir": data_dir()})
+    json!({"skills": skills, "prompts": prompts, "targets": targets, "diffCount": diff_total, "promptOverrides": s.prompt_overrides, "lastSync": s.local.last_sync, "items": items::view(&s, &act), "settings": {"theme": load_settings().theme, "lang": load_settings().lang, "headroom": load_settings().headroom}, "git": git_view(&load_settings()), "report": report, "dataDir": data_dir()})
 }
 
 fn effective_skills(s: &State, tid: &str, all: &[String]) -> Vec<String> {
@@ -619,33 +867,6 @@ fn scan_skills(dir: &Path, source: &str, kind: &str, skip: &[&str]) -> Vec<Value
             "source": source, "kind": kind, "path": remember(&sk)}));
     }
     v
-}
-fn mcp_from(v: &Value, source: &str, out: &mut Vec<Value>) {
-    let Some(o) = v.as_object() else { return };
-    for (name, c) in o {
-        let url = c["url"]
-            .as_str()
-            .or(c["serverUrl"].as_str())
-            .or(c["transport"]["url"].as_str())
-            .map(String::from);
-        let cmd = c["command"].as_str().map(|cm| {
-            format!(
-                "{} {}",
-                cm,
-                c["args"]
-                    .as_array()
-                    .map(|a| a
-                        .iter()
-                        .filter_map(|x| x.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" "))
-                    .unwrap_or_default()
-            )
-            .trim()
-            .to_string()
-        });
-        out.push(json!({"name": name, "source": source, "detail": url.or(cmd).unwrap_or_default(), "enabled": c["enabled"].as_bool().unwrap_or(true)}));
-    }
 }
 fn jfile(p: &Path) -> Value {
     read(p)
@@ -769,32 +990,8 @@ fn provider_view(id: &str) -> Result<Value, String> {
     if let Some(c) = read(&pf) {
         instructions.push(json!({"label": pf.file_name().unwrap().to_string_lossy(), "source": "Globale", "path": remember(&pf), "hasBlock": block_re().is_match(&c), "size": c.len()}));
     }
-    let mut mcp = vec![];
-    match tid {
-        "claudeAgent" => mcp_from(
-            &jfile(&home().join(".claude.json"))["mcpServers"],
-            "~/.claude.json",
-            &mut mcp,
-        ),
-        "antigravity" => {
-            let v = jfile(&home().join(".gemini/config/mcp_config.json"));
-            mcp_from(
-                if v["mcpServers"].is_object() {
-                    &v["mcpServers"]
-                } else {
-                    &v
-                },
-                "~/.gemini/config/mcp_config.json",
-                &mut mcp,
-            )
-        }
-        "opencode" => mcp_from(
-            &jfile(&home().join(".config/opencode/opencode.json"))["mcp"],
-            "opencode.json",
-            &mut mcp,
-        ),
-        _ => {}
-    }
+    let mcp = items::provider_mcp(&s, tid);
+    let docs = items::provider_docs(&s, tid);
     let prompts = load_prompts();
     let gname = s
         .active_prompt
@@ -802,7 +999,7 @@ fn provider_view(id: &str) -> Result<Value, String> {
         .and_then(|i| prompts.get(i))
         .map(|p| p.name.clone());
     Ok(
-        json!({"id": tid, "label": label, "skills": skills, "instructions": instructions, "mcp": mcp,
+        json!({"id": tid, "label": label, "skills": skills, "instructions": instructions, "mcp": mcp, "docs": docs,
         "promptOverride": s.prompt_overrides.get(tid), "globalPrompt": gname}),
     )
 }
@@ -834,7 +1031,8 @@ fn desired_disabled(s: &State, tid: &str, act: &BTreeMap<String, bool>) -> BTree
     }
 }
 fn applied_set(s: &State, tid: &str) -> BTreeSet<String> {
-    s.applied
+    s.local
+        .applied
         .get(tid)
         .map(|v| v.iter().cloned().collect())
         .unwrap_or_default()
@@ -898,24 +1096,20 @@ fn present_disabled(tid: &str) -> BTreeSet<String> {
     }
 }
 fn load_json_obj(p: &Path) -> Result<Value, String> {
-    match read(p) {
-        None => Ok(json!({})),
-        Some(t) if t.trim().is_empty() => Ok(json!({})),
-        Some(t) => match serde_json::from_str::<Value>(&t) {
+    match read_opt(p)? {
+        Some(t) if !t.trim().is_empty() => match serde_json::from_str::<Value>(&t) {
             Ok(v) if v.is_object() => Ok(v),
             _ => Err(format!(
                 "{} non è un JSON valido (forse contiene commenti): modificalo a mano",
                 p.display()
             )),
         },
+        _ => Ok(json!({})),
     }
 }
 fn save_json(p: &Path, v: &Value) -> Result<(), String> {
-    backup_file(p);
-    write(
-        p,
-        &format!("{}\n", serde_json::to_string_pretty(v).unwrap()),
-    )
+    backup_file(p)?;
+    write(p, format!("{}\n", serde_json::to_string_pretty(v).unwrap()))
 }
 fn apply_disabled(
     tid: &str,
@@ -984,7 +1178,7 @@ fn apply_disabled(
         }
         "codex" => {
             let p = codex_cfg();
-            let cur = read(&p).unwrap_or_default();
+            let cur = read_opt(&p)?.unwrap_or_default();
             let mut base = match toml_block(&cur) {
                 Some((a, b)) => format!("{}{}", &cur[..a], cur[b..].trim_start_matches('\n')),
                 None => cur.clone(),
@@ -1007,15 +1201,15 @@ fn apply_disabled(
             }
             if base.is_empty() {
                 if p.exists() {
-                    backup_file(&p);
+                    backup_file(&p)?;
                     fs::remove_file(&p).map_err(|e| e.to_string())?;
                 }
                 return Ok(());
             }
             let new = format!("{}\n", base);
             if new != cur {
-                backup_file(&p);
-                write(&p, &new)?;
+                backup_file(&p)?;
+                write(&p, new)?;
             }
             Ok(())
         }
@@ -1245,7 +1439,7 @@ fn repo_label(url: &str) -> String {
     }
 }
 fn write_meta(id: &str, v: &Value) -> Result<(), String> {
-    write(&tmp_dir().join(id).join("meta.json"), &v.to_string())
+    write(&tmp_dir().join(id).join("meta.json"), v.to_string())
 }
 fn read_meta(id: &str) -> Result<Value, String> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -1312,7 +1506,7 @@ fn within_clone(id: &str, rel: &str) -> Result<PathBuf, String> {
 fn write_source(dst: &Path, meta: &Value, rel: &str, up_hash: &str) -> Result<(), String> {
     let ih = dir_hash(dst);
     let url = meta["url"].as_str().unwrap_or("");
-    write(&dst.join(SRC_FILE), &serde_json::to_string_pretty(&json!({"repo": repo_label(url), "url": url, "ref": meta["ref"], "subpath": rel,
+    write(&dst.join(SRC_FILE), serde_json::to_string_pretty(&json!({"repo": repo_label(url), "url": url, "ref": meta["ref"], "subpath": rel,
         "commit": meta["commit"], "importedAt": now(), "importedHash": ih, "upstreamHash": up_hash})).unwrap())
 }
 fn gh_import(body: &Value) -> Result<(), String> {
@@ -1359,7 +1553,7 @@ fn gh_import(body: &Value) -> Result<(), String> {
         copy_dir(&src, &dst)?;
         write(
             &dst.join("SKILL.md"),
-            &norm_skill(&slug, &read(&dst.join("SKILL.md")).unwrap_or_default())?,
+            norm_skill(&slug, &read(&dst.join("SKILL.md")).unwrap_or_default())?,
         )?;
         write_source(&dst, &meta, &rel, &up)?;
     }
@@ -1412,7 +1606,7 @@ fn gh_check(body: &Value) -> Result<Value, String> {
     copy_dir(&src, &cand)?;
     write(
         &cand.join("SKILL.md"),
-        &norm_skill(slug, &read(&cand.join("SKILL.md")).unwrap_or_default())?,
+        norm_skill(slug, &read(&cand.join("SKILL.md")).unwrap_or_default())?,
     )?;
     let modified = dir_hash(&dir) != sj["importedHash"].as_str().unwrap_or("");
     let state = if up == sj["upstreamHash"].as_str().unwrap_or("") {
@@ -1454,10 +1648,7 @@ fn gh_update(body: &Value) -> Result<(), String> {
         return Err("Sessione di aggiornamento scaduta: ripeti il controllo".into());
     }
     if modified {
-        copy_dir(
-            &dir,
-            &backups_dir().join(format!("skill-{}-{}", slug, now())),
-        )?;
+        backup_skill(&dir, "skill", &dir)?;
     }
     fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
     copy_dir(&cand, &dir)?;
@@ -1480,6 +1671,8 @@ struct Settings {
     git_url: String,
     git_branch: String,
     git_auto: bool,
+    /// plugin esterno: mostra la sezione Headroom
+    headroom: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -1489,6 +1682,7 @@ impl Default for Settings {
             git_url: String::new(),
             git_branch: "main".into(),
             git_auto: false,
+            headroom: false,
         }
     }
 }
@@ -1500,7 +1694,7 @@ fn load_settings() -> Settings {
 fn save_settings(c: &Settings) -> Result<(), String> {
     write(
         &data_dir().join("settings.json"),
-        &serde_json::to_string_pretty(c).unwrap(),
+        serde_json::to_string_pretty(c).unwrap(),
     )
 }
 
@@ -1589,17 +1783,19 @@ fn git_init(branch: &str) -> Result<(), String> {
     } else {
         git(&["symbolic-ref", "HEAD", &format!("refs/heads/{}", branch)])?;
     }
-    write(
-        &data_dir().join(".gitignore"),
-        "backups/\ntmp/\nsettings.json\n*.tmp-unison\n.DS_Store\n",
-    )?;
     if git(&["config", "--get", "user.email"]).is_err() {
         git(&["config", "user.name", "Unison"])?;
         git(&["config", "user.email", "unison@localhost"])?;
     }
     Ok(())
 }
+/// Segreti e dati di questo Mac non devono mai finire nel repository: si verifica a ogni commit.
+const GITIGNORE: &str = "backups/\ntmp/\nsettings.json\nlocal.json\nmcp-secrets.json\n*.tmp-unison\n.*.tmp-unison/\n.DS_Store\n";
 fn commit_all(msg: &str) -> Result<bool, String> {
+    let ignore = data_dir().join(".gitignore");
+    if read(&ignore).as_deref() != Some(GITIGNORE) {
+        write(&ignore, GITIGNORE)?;
+    }
     git(&["add", "-A"])?;
     if git(&["status", "--porcelain"])?.trim().is_empty() {
         return Ok(false);
@@ -1667,6 +1863,13 @@ fn commit_msg(path: &str, body: &Value) -> String {
         "/api/import" | "/api/gh/import" => "Import skill",
         "/api/gh/update" => "Update skill from GitHub",
         "/api/sync" => "Sync",
+        "/api/backups/restore" => "Restore backup",
+        "/api/adopt" => "Adopt provider version",
+        "/api/item/save" => "Save item",
+        "/api/item/toggle" => "Enable/disable item",
+        "/api/item/override" => "Per-provider item override",
+        "/api/item/delete" => "Delete item",
+        "/api/item/import" => "Import item",
         _ => "Update Unison",
     };
     if id.is_empty() {
@@ -1685,35 +1888,6 @@ fn git_autosave(msg: &str) {
         Ok(false) => {}
         Err(e) => gst(|g| g.error = Some(e)),
     }
-}
-fn backup_local_data(tag: &str) -> Result<(), String> {
-    let bk = backups_dir().join(format!("{}-{}", tag, now()));
-    if skills_dir().exists() {
-        copy_dir_all_hidden(&skills_dir(), &bk.join("skills"))?;
-    }
-    for f in ["prompts.json", "state.json"] {
-        if let Some(c) = read(&data_dir().join(f)) {
-            write(&bk.join(f), &c)?;
-        }
-    }
-    Ok(())
-}
-/// copia ricorsiva completa (anche file nascosti come i metadati GitHub)
-fn copy_dir_all_hidden(src: &Path, dst: &Path) -> Result<(), String> {
-    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
-    for e in fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
-        let ft = e.file_type().map_err(|e| e.to_string())?;
-        let t = dst.join(e.file_name());
-        if ft.is_symlink() {
-            continue;
-        }
-        if ft.is_dir() {
-            copy_dir_all_hidden(&e.path(), &t)?;
-        } else {
-            fs::copy(e.path(), t).map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
 }
 fn git_connect(url: &str, branch: &str, mode: &str) -> Result<Value, String> {
     git_init(branch)?;
@@ -1741,7 +1915,7 @@ fn git_connect(url: &str, branch: &str, mode: &str) -> Result<Value, String> {
     if remote_has {
         match mode {
             "pull" => {
-                backup_local_data("pre-git")?;
+                backup_archive("pre-git")?;
                 commit_all("Local save before pulling from remote")?;
                 git(&["fetch", "-q", "origin", branch]).map_err(friendly)?;
                 git(&["reset", "-q", "--hard", "FETCH_HEAD"])?;
@@ -1827,7 +2001,7 @@ fn git_pull() -> Result<(), String> {
 }
 fn git_replace_local() -> Result<(), String> {
     let c = git_cfg()?;
-    backup_local_data("pre-git")?;
+    backup_archive("pre-git")?;
     commit_all("Local save before replacing with remote")?;
     git(&["fetch", "-q", "origin", &c.git_branch]).map_err(friendly)?;
     git(&["reset", "-q", "--hard", "FETCH_HEAD"])?;
@@ -1867,46 +2041,14 @@ fn dir_size(p: &Path) -> u64 {
         .unwrap_or(0)
 }
 fn settings_info() -> Result<Value, String> {
-    let n = fs::read_dir(backups_dir())
-        .map(|r| r.flatten().count())
-        .unwrap_or(0);
     Ok(
-        json!({"backupsCount": n, "backupsBytes": dir_size(&backups_dir()), "version": env!("CARGO_PKG_VERSION"), "dataDir": data_dir()}),
+        json!({"backupsCount": backup::count(), "backupsBytes": dir_size(&backups_dir()), "version": env!("CARGO_PKG_VERSION"), "dataDir": data_dir()}),
     )
-}
-fn backups_clean(body: &Value) -> Result<Value, String> {
-    let days = body["days"].as_u64().unwrap_or(30);
-    let limit = std::time::Duration::from_secs(days * 86400);
-    let mut deleted = 0;
-    if let Ok(rd) = fs::read_dir(backups_dir()) {
-        for e in rd.flatten() {
-            let old = e
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|m| SystemTime::now().duration_since(m).ok())
-                .map(|a| a >= limit)
-                .unwrap_or(false);
-            if old {
-                let p = e.path();
-                if (if p.is_dir() {
-                    fs::remove_dir_all(&p)
-                } else {
-                    fs::remove_file(&p)
-                })
-                .is_ok()
-                {
-                    deleted += 1;
-                }
-            }
-        }
-    }
-    Ok(json!({"deleted": deleted}))
 }
 fn open_folder(body: &Value) -> Result<Value, String> {
     let url = match s(body, "what") {
-        "headroom" => Some(HEADROOM_REPO.to_string()),
-        "headroom-dashboard" => Some(format!("{HEADROOM_URL}/dashboard")),
+        "headroom" => Some(headroom::REPO.to_string()),
+        "headroom-dashboard" => Some(format!("{}/dashboard", headroom::URL)),
         _ => None,
     };
     if let Some(url) = url {
@@ -1929,117 +2071,6 @@ fn open_folder(body: &Value) -> Result<Value, String> {
     Ok(json!({}))
 }
 
-// ---------- Headroom (proxy di compressione, opzionale) ----------
-const HEADROOM_URL: &str = "http://127.0.0.1:8787";
-const HEADROOM_REPO: &str = "https://github.com/headroomlabs-ai/headroom";
-
-/// Le app GUI hanno un PATH minimo: cerca anche nei percorsi usuali.
-fn headroom_bin() -> Option<PathBuf> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let mut dirs: Vec<PathBuf> = std::env::var("PATH")
-        .unwrap_or_default()
-        .split(':')
-        .map(PathBuf::from)
-        .collect();
-    dirs.extend(
-        [
-            format!("{home}/.local/bin"),
-            "/opt/homebrew/bin".into(),
-            "/usr/local/bin".into(),
-        ]
-        .map(PathBuf::from),
-    );
-    dirs.into_iter()
-        .map(|d| d.join("headroom"))
-        .find(|p| p.is_file())
-}
-
-fn headroom_get(path: &str) -> Option<Value> {
-    let out = Command::new("curl")
-        .args(["-s", "-f", "-m", "3", &format!("{HEADROOM_URL}{path}")])
-        .output()
-        .ok()?;
-    serde_json::from_slice(&out.stdout).ok()
-}
-
-/// Riduce health + stats del proxy ai soli campi mostrati dalla UI.
-fn headroom_view(
-    bin: Option<&Path>,
-    version: Option<String>,
-    health: Option<&Value>,
-    stats: Option<&Value>,
-) -> Value {
-    let running = health.map(|h| h["status"] == "healthy").unwrap_or(false);
-    let mut v = json!({
-        "installed": bin.is_some(),
-        "path": bin.map(|p| p.display().to_string()),
-        "version": version,
-        "running": running,
-        "url": HEADROOM_URL,
-        "uptime": health.and_then(|h| h["uptime_seconds"].as_u64()),
-        "mode": health.and_then(|h| h["config"]["mode"].as_str()),
-    });
-    if let Some(st) = stats {
-        let c = &st["summary"]["compression"];
-        let l = &st["persistent_savings"]["lifetime"];
-        v["stats"] = json!({
-            "requests": st["summary"]["api_requests"],
-            "compressedRequests": c["requests_compressed"],
-            "avgPct": c["avg_compression_pct"],
-            "bestPct": c["best_compression_pct"],
-            "tokensBefore": c["total_tokens_before"],
-            "tokensRemoved": c["total_tokens_removed"],
-            "lifetimeRequests": l["requests"],
-            "lifetimeTokensSaved": l["tokens_saved"],
-            "lifetimeUsdSaved": l["compression_savings_usd"],
-            "cacheReadTokens": l["cache_read_tokens"],
-        });
-    }
-    v
-}
-
-fn headroom_status() -> Value {
-    let bin = headroom_bin();
-    // la versione non cambia a runtime e `--version` è lento (Python): una volta sola
-    static VERSION: OnceLock<Option<String>> = OnceLock::new();
-    let version = VERSION
-        .get_or_init(|| {
-            let out = Command::new(bin.as_ref()?).arg("--version").output().ok()?;
-            String::from_utf8_lossy(&out.stdout)
-                .split_whitespace()
-                .last()
-                .map(str::to_string)
-        })
-        .clone();
-    let health = headroom_get("/health");
-    let stats = health.as_ref().and_then(|_| headroom_get("/stats"));
-    headroom_view(bin.as_deref(), version, health.as_ref(), stats.as_ref())
-}
-
-fn headroom_start() -> Result<Value, String> {
-    use std::os::unix::process::CommandExt;
-    if headroom_get("/health").is_some() {
-        return Ok(headroom_status());
-    }
-    let bin = headroom_bin().ok_or("Headroom non è installato")?;
-    // processo separato: il proxy resta attivo anche se Unison viene chiuso
-    Command::new(bin)
-        .arg("proxy")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    for _ in 0..40 {
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        if headroom_get("/health").is_some() {
-            return Ok(headroom_status());
-        }
-    }
-    Err("Il proxy Headroom non risponde dopo l'avvio".into())
-}
-
 fn norm_skill(slug: &str, content: &str) -> Result<String, String> {
     let fm = frontmatter(content)
         .ok_or("La skill deve iniziare con un blocco frontmatter (--- name / description ---)")?;
@@ -2057,6 +2088,77 @@ fn norm_skill(slug: &str, content: &str) -> Result<String, String> {
             .unwrap()
             .replace(content, regex::NoExpand(&format!("---\n{}\n", line)))
             .to_string())
+    }
+}
+
+/// Porta in archivio la versione di una skill presente in un provider.
+fn adopt_skill(tid: &str, slug: &str) -> Result<(), String> {
+    let sk = PROVIDERS
+        .iter()
+        .find(|p| p.0 == tid)
+        .ok_or("Provider sconosciuto")?
+        .2;
+    let archive = skill_dir(slug)?;
+    let src = home().join(sk).join(slug);
+    let md = read_opt(&src.join("SKILL.md"))?.ok_or("Skill non trovata")?;
+    let md = norm_skill(slug, &md)?;
+    backup_skill(&archive, "skill", &archive)?;
+    let source = read_opt(&archive.join(SRC_FILE))?;
+    let tmp = staging(&archive)?;
+    copy_dir(&src, &tmp)?;
+    write(&tmp.join("SKILL.md"), md)?;
+    if let Some(s) = source {
+        write(&tmp.join(SRC_FILE), s)?;
+    }
+    swap_in(&tmp, &archive)
+}
+
+/// Differenze di un elemento: `before` = com'è nel provider, `after` = come sarà dopo il Sync.
+fn diff(st: &State, body: &Value) -> Result<Value, String> {
+    let (tid, kind, slug) = (s(body, "target"), s(body, "kind"), s(body, "slug"));
+    let (_, _, sk, pr) = *PROVIDERS
+        .iter()
+        .find(|p| p.0 == tid)
+        .ok_or("Provider sconosciuto")?;
+    let on = active_targets(st)[tid];
+    match kind {
+        "skill" => {
+            if slug.is_empty() || slug.starts_with('.') || slug.contains('/') {
+                return Err("Nome non valido".into());
+            }
+            let (a, b) = (home().join(sk).join(slug), skills_dir().join(slug));
+            let wanted = on && effective_skills(st, tid, &[slug.to_string()]).len() == 1;
+            let text = |p: PathBuf| match p.is_file() {
+                false => Some(String::new()),
+                true if is_text(&p) => read(&p),
+                true => None,
+            };
+            let after = |f: &str| {
+                if wanted {
+                    text(b.join(f))
+                } else {
+                    Some(String::new())
+                }
+            };
+            let empty = tmp_dir().join("-");
+            Ok(diff_files(&a, if wanted { &b } else { &empty })
+                .iter()
+                .map(|f| json!({"path": f, "before": text(a.join(f)), "after": after(f)}))
+                .collect())
+        }
+        "prompt" => {
+            let path = home().join(pr);
+            let before = read_opt(&path)?
+                .and_then(|c| block_re().captures(&c).map(|x| x[1].trim().to_string()));
+            let prompts = load_prompts();
+            let after = effective_prompt(st, tid, &prompts)
+                .filter(|_| on)
+                .map(|p| p.text.trim());
+            Ok(
+                json!([{"path": pr, "before": before.unwrap_or_default(), "after": after.unwrap_or_default()}]),
+            )
+        }
+        _ => items::diff(st, tid, kind, slug, on),
     }
 }
 
@@ -2101,19 +2203,32 @@ pub fn api(path: &str, body: Value) -> Result<Value, String> {
     // operazioni lente (rete): fuori dal lock, così l'interfaccia resta reattiva
     match path {
         "/api/settings/info" => return settings_info(),
-        "/api/backups/clean" => return backups_clean(&body),
+        "/api/backups/list" => return Ok(backup::list()),
         "/api/open" => return open_folder(&body),
-        "/api/headroom/status" => return Ok(headroom_status()),
-        "/api/headroom/start" => return headroom_start(),
+        "/api/headroom/status" => return Ok(headroom::status()),
+        "/api/headroom/start" => return headroom::start(),
+        "/api/headroom/history" => return headroom::history(),
         "/api/gh/scan" => return gh_scan(&body),
         "/api/gh/check" => return gh_check(&body),
         _ => {}
     }
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     fs::create_dir_all(skills_dir()).map_err(|e| e.to_string())?;
+    if path == "/api/store/reset" {
+        reset_store(s(&body, "file"))?;
+        check_stores()?;
+        return Ok(full_state(Value::Null));
+    }
+    check_stores()?;
     let mut st = load_state();
     let mut do_sync = true;
     match path {
+        "/api/backups/clean" => return Ok(backup::clean(body["days"].as_u64().unwrap_or(30))),
+        "/api/backups/restore" => backup::restore(s(&body, "name"))?,
+        "/api/diff" => return diff(&st, &body),
+        "/api/adopt" if s(&body, "kind") == "skill" => {
+            adopt_skill(s(&body, "target"), s(&body, "slug"))?
+        }
         "/api/state" => return Ok(full_state(Value::Null)),
         "/api/import-candidates" => return Ok(import_candidates()),
         "/api/skill" => {
@@ -2142,10 +2257,9 @@ pub fn api(path: &str, body: Value) -> Result<Value, String> {
         }
         "/api/skill/delete" => {
             let slug = s(&body, "slug");
-            if !valid_slug(slug) {
-                return Err("Nome non valido".into());
-            }
-            let _ = fs::remove_dir_all(skills_dir().join(slug));
+            let dir = skill_dir(slug)?;
+            backup_skill(&dir, "skill", &dir)?;
+            fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
             st.enabled_skills.retain(|x| x != slug);
             for m in st.overrides.values_mut() {
                 m.remove(slug);
@@ -2202,7 +2316,8 @@ pub fn api(path: &str, body: Value) -> Result<Value, String> {
             if !PROVIDERS.iter().any(|p| p.0 == id) {
                 return Err("Provider sconosciuto".into());
             }
-            st.targets
+            st.local
+                .targets
                 .insert(id.into(), body["active"].as_bool().unwrap_or(false));
             save_state(&st)?;
         }
@@ -2286,7 +2401,7 @@ pub fn api(path: &str, body: Value) -> Result<Value, String> {
             if d.join(MARKER).exists() {
                 return Err("Questa skill è gestita da Unison: disattivala dall'archivio".into());
             }
-            copy_dir(&d, &backups_dir().join(format!("{}-{}-{}", t, slug, now())))?;
+            backup_skill(&d, t, &d)?;
             fs::remove_dir_all(&d).map_err(|e| e.to_string())?;
         }
         "/api/disable" => {
@@ -2297,7 +2412,7 @@ pub fn api(path: &str, body: Value) -> Result<Value, String> {
             if id.is_empty() || id.chars().any(|c| c.is_control()) || id.len() > 200 {
                 return Err("Nome non valido".into());
             }
-            let ap = st.applied.entry(tid.into()).or_default();
+            let ap = st.local.applied.entry(tid.into()).or_default();
             if !ap.contains(&id) {
                 ap.push(id.clone());
             }
@@ -2378,6 +2493,9 @@ pub fn api(path: &str, body: Value) -> Result<Value, String> {
                 }
                 c.lang = l.into();
             }
+            if let Some(h) = body["headroom"].as_bool() {
+                c.headroom = h;
+            }
             save_settings(&c)?;
             do_sync = false;
         }
@@ -2436,31 +2554,44 @@ pub fn api(path: &str, body: Value) -> Result<Value, String> {
             return Ok(json!({"content": c.chars().take(200_000).collect::<String>()}));
         }
         "/api/sync" => {}
+        _ if path.starts_with("/api/item/") || path == "/api/adopt" => {
+            if let Some(r) = items::api(path, &body, &mut st)? {
+                return Ok(r);
+            }
+            do_sync = path != "/api/item/import";
+        }
         _ => return Err("operazione sconosciuta".into()),
     }
+    // Git o un ripristino possono aver portato un file danneggiato: mai sincronizzare partendo da lì
+    check_stores()?;
     let st = load_state();
-    let force: Vec<(String, String)> = body["force"]
+    let force: Force = body["force"]
         .as_array()
         .map(|a| {
             a.iter()
                 .map(|f| {
                     (
                         f["target"].as_str().unwrap_or("").to_string(),
+                        f["kind"].as_str().unwrap_or("skill").to_string(),
                         f["slug"].as_str().unwrap_or("").to_string(),
                     )
                 })
                 .collect()
         })
         .unwrap_or_default();
+    let focus = match path {
+        "/api/sync" | "/api/target" => None,
+        _ => Some(s(&body, "slug")),
+    };
     let report = if do_sync {
-        sync(&st, &force)
+        sync(&st, &force, focus)
     } else {
         Value::Null
     };
     if do_sync {
         let mut st3 = load_state();
         let act = active_targets(&st3);
-        st3.applied = PROVIDERS
+        st3.local.applied = PROVIDERS
             .iter()
             .map(|p| {
                 (
@@ -2469,15 +2600,15 @@ pub fn api(path: &str, body: Value) -> Result<Value, String> {
                 )
             })
             .collect();
-        save_state(&st3)?;
+        save_local(&st3.local)?;
     }
     if !(path.starts_with("/api/git/") || path.starts_with("/api/settings")) {
         git_autosave(&commit_msg(path, &body));
     }
     if do_sync && (path == "/api/sync" || report["changed"].as_u64().unwrap_or(0) > 0) {
         let mut st2 = load_state();
-        st2.last_sync = now();
-        save_state(&st2)?;
+        st2.local.last_sync = now();
+        save_local(&st2.local)?;
     }
     Ok(full_state(report))
 }
@@ -2501,8 +2632,481 @@ mod tests {
             .unwrap()
     }
 
+    /// UNISON_HOME è globale al processo: un test alla volta.
+    static TEST: Mutex<()> = Mutex::new(());
+    fn temp_home(name: &str) -> PathBuf {
+        let tmp = std::env::temp_dir().join(format!("unison-{}-{}", name, new_id()));
+        fs::create_dir_all(&tmp).unwrap();
+        let tmp = fs::canonicalize(tmp).unwrap();
+        std::env::set_var("UNISON_HOME", &tmp);
+        tmp
+    }
+    fn ok(p: &str, b: Value) -> Value {
+        api(p, b).unwrap_or_else(|e| panic!("{p}: {e}"))
+    }
+    fn put(p: PathBuf, t: &str) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, t).unwrap();
+    }
+    fn text(p: PathBuf) -> String {
+        fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+    }
+    fn states(v: &Value, tid: &str) -> Vec<String> {
+        let t = v["targets"].as_array().unwrap();
+        let t = t.iter().find(|t| t["id"] == tid).unwrap();
+        t["diffs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| format!("{}/{}:{}", s(d, "kind"), s(d, "slug"), s(d, "state")))
+            .collect()
+    }
+    fn backup_named(prefix: &str) -> Option<String> {
+        let l = api("/api/backups/list", json!({})).unwrap();
+        l.as_array()
+            .unwrap()
+            .iter()
+            .map(|b| s(b, "name").to_string())
+            .find(|n| n.starts_with(prefix))
+    }
+
+    #[test]
+    fn local_changes_are_never_lost() {
+        let _t = TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = temp_home("safety");
+        fs::create_dir_all(tmp.join(".claude")).unwrap();
+        let md = |b: &str| format!("---\nname: demo\ndescription: d\n---\n{b}\n");
+        ok(
+            "/api/skill",
+            json!({"slug": "demo", "isNew": true, "content": md("v1")}),
+        );
+        ok(
+            "/api/skill/toggle",
+            json!({"slug": "demo", "enabled": true}),
+        );
+        let dep = tmp.join(".claude/skills/demo");
+        let arc = skills_dir().join("demo");
+
+        // modificata nel provider: né un'altra azione né il Sync la toccano
+        put(dep.join("SKILL.md"), &md("mia modifica"));
+        let r = ok("/api/sync", json!({}));
+        assert_eq!(states(&r, "claudeAgent"), ["skill/demo:modified"]);
+        assert!(r["report"]["skipped"].to_string().contains("demo"));
+        assert!(text(dep.join("SKILL.md")).contains("mia modifica"));
+        let r = ok("/api/prompt", json!({"name": "x", "text": "y"}));
+        assert!(
+            r["report"]["skipped"].as_array().unwrap().is_empty(),
+            "avviso solo dove serve"
+        );
+        let d = ok(
+            "/api/diff",
+            json!({"target": "claudeAgent", "kind": "skill", "slug": "demo"}),
+        );
+        assert!(
+            s(&d[0], "before").contains("mia modifica") && s(&d[0], "after").contains("v1"),
+            "{d}"
+        );
+        // riportala in archivio
+        let r = ok(
+            "/api/adopt",
+            json!({"kind": "skill", "target": "claudeAgent", "slug": "demo"}),
+        );
+        assert_eq!(r["diffCount"], 0, "{r}");
+        assert!(text(arc.join("SKILL.md")).contains("mia modifica"));
+        // dopo l'adozione gli aggiornamenti dell'archivio tornano a propagarsi
+        ok("/api/skill", json!({"slug": "demo", "content": md("v2")}));
+        assert!(text(dep.join("SKILL.md")).contains("v2"));
+
+        // sovrascrittura decisa dall'utente: backup completo di file nascosti e collegamenti
+        put(dep.join("SKILL.md"), &md("altra"));
+        put(dep.join(".venv/cfg"), "x");
+        std::os::unix::fs::symlink("SKILL.md", dep.join("link")).unwrap();
+        ok(
+            "/api/sync",
+            json!({"force": [{"target": "claudeAgent", "slug": "demo"}]}),
+        );
+        assert!(text(dep.join("SKILL.md")).contains("v2") && !dep.join(".venv").exists());
+        let b = backup_named("claudeAgent-demo").unwrap();
+        assert_eq!(text(backups_dir().join(&b).join(".venv/cfg")), "x");
+        assert!(backups_dir().join(&b).join("link").is_symlink());
+        // ripristino: torna in archivio e da lì nel provider
+        ok("/api/backups/restore", json!({"name": b}));
+        assert!(text(arc.join("SKILL.md")).contains("altra"));
+        assert!(text(dep.join("SKILL.md")).contains("altra"));
+        for bad in ["../x", ".x", "", "inesistente"] {
+            assert!(api("/api/backups/restore", json!({"name": bad})).is_err());
+        }
+
+        // copia della 1.0.0 (marcatore senza impronta): si aggiorna, ma con backup
+        put(dep.join("SKILL.md"), &md("vecchia"));
+        put(dep.join(MARKER), "Gestita da Unison.\n");
+        ok("/api/sync", json!({}));
+        assert!(text(dep.join("SKILL.md")).contains("altra"));
+        assert!(marker_hash(&dep).is_some());
+        // file generati dagli script: non sono modifiche
+        put(dep.join("__pycache__/a.pyc"), "x");
+        assert_eq!(ok("/api/state", json!({}))["diffCount"], 0);
+        // eliminazione dall'archivio: recuperabile
+        ok("/api/skill/delete", json!({"slug": "demo"}));
+        assert!(!dep.exists() && !arc.exists());
+        ok(
+            "/api/backups/restore",
+            json!({"name": backup_named("skill-demo").unwrap()}),
+        );
+        assert!(arc.join("SKILL.md").exists());
+
+        // file del provider illeggibile come testo: ci si ferma invece di svuotarlo
+        fs::write(tmp.join(".claude/CLAUDE.md"), [0xff, 0xfe, 0x00]).unwrap();
+        let r = ok(
+            "/api/prompt",
+            json!({"name": "p", "text": "t", "activate": true}),
+        );
+        assert!(!r["report"]["skipped"].as_array().unwrap().is_empty());
+        assert_eq!(
+            fs::read(tmp.join(".claude/CLAUDE.md")).unwrap(),
+            [0xff, 0xfe, 0x00]
+        );
+        // dotfile collegato: si scrive nel file vero, con i suoi permessi
+        fs::remove_file(tmp.join(".claude/CLAUDE.md")).unwrap();
+        put(tmp.join("dotfiles/claude.md"), "mio\n");
+        fs::set_permissions(
+            tmp.join("dotfiles/claude.md"),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            tmp.join("dotfiles/claude.md"),
+            tmp.join(".claude/CLAUDE.md"),
+        )
+        .unwrap();
+        ok("/api/sync", json!({}));
+        assert!(tmp.join(".claude/CLAUDE.md").is_symlink());
+        assert!(text(tmp.join("dotfiles/claude.md")).contains("UNISON:BEGIN"));
+        let mode = fs::metadata(tmp.join("dotfiles/claude.md"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn damaged_archive_stops_everything() {
+        let _t = TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = temp_home("damaged");
+        // stato della 1.0.0: i campi locali migrano in local.json
+        put(
+            data_dir().join("state.json"),
+            r#"{"enabledSkills":["a"],"targets":{"codex":true},"lastSync":7,"applied":{}}"#,
+        );
+        let mut st = load_state();
+        assert!(st.local.targets["codex"] && st.local.last_sync == 7);
+        st.enabled_skills.push("b".into());
+        save_state(&st).unwrap();
+        assert!(!text(data_dir().join("state.json")).contains("targets"));
+        assert!(load_state().local.targets["codex"] && load_state().local.last_sync == 7);
+
+        put(data_dir().join("prompts.json"), "{\"a\": {\"name\"");
+        for p in ["/api/state", "/api/sync", "/api/prompt"] {
+            let e = api(p, json!({"name": "n", "text": "t"})).unwrap_err();
+            assert!(e.contains("prompts.json"), "{e}");
+        }
+        assert_eq!(
+            text(data_dir().join("prompts.json")),
+            "{\"a\": {\"name\"",
+            "mai sovrascritto"
+        );
+        assert!(api("/api/store/reset", json!({"file": "state.json"})).is_err());
+        ok("/api/store/reset", json!({"file": "prompts.json"}));
+        let copy = fs::read_dir(backups_dir()).unwrap().flatten().any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("corrupt-prompts.json")
+        });
+        assert!(copy);
+
+        // si riparte da vuoto senza togliere ciò che è già nei provider
+        fs::create_dir_all(tmp.join(".claude")).unwrap();
+        ok(
+            "/api/skill",
+            json!({"slug": "demo", "isNew": true, "content": "---\ndescription: d\n---\nx"}),
+        );
+        ok(
+            "/api/skill/toggle",
+            json!({"slug": "demo", "enabled": true}),
+        );
+        ok(
+            "/api/prompt",
+            json!({"name": "p", "text": "regole", "activate": true}),
+        );
+        for (kind, extra) in [
+            ("command", json!({"content": "fai"})),
+            (
+                "mcp",
+                json!({"server": {"transport": "stdio", "command": "foo"}}),
+            ),
+        ] {
+            let mut b = json!({"kind": kind, "slug": "c", "isNew": true});
+            b.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            ok("/api/item/save", b);
+            ok(
+                "/api/item/toggle",
+                json!({"kind": kind, "slug": "c", "enabled": true}),
+            );
+        }
+        for f in ["state.json", items::MCP_FILE] {
+            put(data_dir().join(f), "{rotto");
+            ok("/api/store/reset", json!({"file": f}));
+            ok("/api/sync", json!({}));
+            assert!(tmp.join(".claude/skills/demo/SKILL.md").exists(), "{f}");
+            assert!(tmp.join(".claude/commands/c.md").exists(), "{f}");
+            assert!(
+                text(tmp.join(".claude/CLAUDE.md")).contains("regole"),
+                "{f}"
+            );
+            assert!(text(tmp.join(".claude.json")).contains("foo"), "{f}");
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn commands_agents_and_mcp() {
+        let _t = TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = temp_home("items");
+        for d in [".claude", ".gemini/config", ".config/opencode", ".codex"] {
+            fs::create_dir_all(tmp.join(d)).unwrap();
+        }
+        put(tmp.join(".gemini/GEMINI.md"), "");
+        // ---- subagent: formato originale su Claude, tradotto altrove ----
+        let md = "---\nname: x\ndescription: \"Rivede: il codice\"\ntools: Read, Grep\nmodel: opus\n---\n\nSei un \"revisore\".\nRiga 2\n";
+        ok(
+            "/api/item/save",
+            json!({"kind": "agent", "slug": "rev", "isNew": true, "content": md}),
+        );
+        let r = ok(
+            "/api/item/toggle",
+            json!({"kind": "agent", "slug": "rev", "enabled": true}),
+        );
+        assert_eq!(r["diffCount"], 0, "{r}");
+        assert_eq!(
+            r["items"]["agent"]["list"][0]["claudeOnly"],
+            json!(["model", "tools"])
+        );
+        let cl = text(tmp.join(".claude/agents/rev.md"));
+        assert!(cl.contains("name: rev") && cl.contains("tools: Read"));
+        let oc = text(tmp.join(".config/opencode/agents/rev.md"));
+        assert!(
+            oc.contains("mode: subagent") && !oc.contains("model:"),
+            "{oc}"
+        );
+        assert!(oc.contains("description: \"Rivede: il codice\""));
+        assert!(text(tmp.join(".gemini/config/agents/rev.md")).contains("name: rev"));
+        let cx: toml_edit::DocumentMut = text(tmp.join(".codex/agents/rev.toml")).parse().unwrap();
+        assert_eq!(
+            cx["developer_instructions"].as_str(),
+            Some("Sei un \"revisore\".\nRiga 2")
+        );
+        // ---- comandi: Antigravity non li prevede; un file non nostro resta intatto ----
+        put(tmp.join(".codex/prompts/pr.md"), "mio");
+        ok(
+            "/api/item/save",
+            json!({"kind": "command", "slug": "pr", "isNew": true, "content": "Apri una PR: $ARGUMENTS\n"}),
+        );
+        let r = ok(
+            "/api/item/toggle",
+            json!({"kind": "command", "slug": "pr", "enabled": true}),
+        );
+        assert_eq!(states(&r, "codex"), ["command/pr:conflict"]);
+        assert_eq!(text(tmp.join(".codex/prompts/pr.md")), "mio");
+        assert!(tmp.join(".config/opencode/commands/pr.md").exists());
+        assert!(!r["items"]["command"]["targets"]
+            .to_string()
+            .contains("antigravity"));
+        ok(
+            "/api/sync",
+            json!({"force": [{"target": "codex", "kind": "command", "slug": "pr"}]}),
+        );
+        assert!(text(tmp.join(".codex/prompts/pr.md")).contains("Apri una PR"));
+        assert!(backup_named("pr.md").is_some());
+        // modificato nel provider -> riportato in archivio
+        put(tmp.join(".claude/commands/pr.md"), "Versione nuova\n");
+        let r = ok("/api/state", json!({}));
+        assert_eq!(states(&r, "claudeAgent"), ["command/pr:modified"]);
+        let r = ok(
+            "/api/adopt",
+            json!({"kind": "command", "target": "claudeAgent", "slug": "pr"}),
+        );
+        assert_eq!(r["diffCount"], 0, "{r}");
+        assert_eq!(text(tmp.join(".codex/prompts/pr.md")), "Versione nuova\n");
+        // override e rimozione
+        ok(
+            "/api/item/override",
+            json!({"kind": "command", "slug": "pr", "target": "codex", "enabled": false}),
+        );
+        assert!(!tmp.join(".codex/prompts/pr.md").exists());
+        ok("/api/item/delete", json!({"kind": "command", "slug": "pr"}));
+        assert!(!tmp.join(".claude/commands/pr.md").exists());
+        for bad in ["../x", "A b", ""] {
+            assert!(api(
+                "/api/item/save",
+                json!({"kind": "command", "slug": bad, "isNew": true, "content": "x"})
+            )
+            .is_err());
+        }
+
+        // ---- MCP ----
+        put(
+            tmp.join(".claude.json"),
+            r#"{"numStartups": 3, "cost": 0.1234567890123, "mcpServers": {"mio": {"type": "stdio", "command": "foo", "env": {"TOKEN": "segreto-1"}}}}"#,
+        );
+        fs::set_permissions(tmp.join(".claude.json"), fs::Permissions::from_mode(0o600)).unwrap();
+        put(
+            tmp.join(".codex/config.toml"),
+            "# commento\nmodel = \"x\"\n\n[tui]\ntheme = \"dark\"\n",
+        );
+        ok(
+            "/api/disable",
+            json!({"target": "codex", "id": "pdf", "disabled": true}),
+        );
+        // import: il valore riservato resta fuori da mcp.json e dalle risposte
+        let c = ok("/api/item/candidates", json!({"kind": "mcp"}));
+        assert_eq!(c.as_array().unwrap().len(), 1);
+        ok(
+            "/api/item/import",
+            json!({"kind": "mcp", "target": "claudeAgent", "slug": "mio"}),
+        );
+        ok(
+            "/api/item/save",
+            json!({"kind": "mcp", "slug": "web", "isNew": true, "server": {"transport": "http", "url": "https://e.com/mcp", "vars": [{"key": "Authorization", "value": "Bearer segreto-2"}]}}),
+        );
+        ok(
+            "/api/item/toggle",
+            json!({"kind": "mcp", "slug": "mio", "enabled": true}),
+        );
+        let r = ok(
+            "/api/item/toggle",
+            json!({"kind": "mcp", "slug": "web", "enabled": true}),
+        );
+        assert_eq!(r["diffCount"], 0, "{r}");
+        assert!(!r.to_string().contains("segreto"));
+        assert!(!text(data_dir().join(items::MCP_FILE)).contains("segreto"));
+        let secrets = data_dir().join(items::SECRETS_FILE);
+        assert_eq!(
+            fs::metadata(&secrets).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let cj: Value = serde_json::from_str(&text(tmp.join(".claude.json"))).unwrap();
+        assert!(cj["numStartups"] == 3 && cj["cost"] == json!(0.1234567890123));
+        assert_eq!(
+            cj["mcpServers"]["web"],
+            json!({"type": "http", "url": "https://e.com/mcp", "headers": {"Authorization": "Bearer segreto-2"}})
+        );
+        assert_eq!(
+            fs::metadata(tmp.join(".claude.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        let oj: Value =
+            serde_json::from_str(&text(tmp.join(".config/opencode/opencode.json"))).unwrap();
+        assert_eq!(
+            oj["mcp"]["servers"]["mio"],
+            json!({"type": "local", "command": ["foo"], "environment": {"TOKEN": "segreto-1"}})
+        );
+        let aj: Value =
+            serde_json::from_str(&text(tmp.join(".gemini/config/mcp_config.json"))).unwrap();
+        assert_eq!(aj["mcpServers"]["web"]["serverUrl"], "https://e.com/mcp");
+        let ct = text(tmp.join(".codex/config.toml"));
+        let cx: toml_edit::DocumentMut = ct.parse().unwrap();
+        assert_eq!(
+            cx["mcp_servers"]["mio"]["env"]["TOKEN"].as_str(),
+            Some("segreto-1")
+        );
+        assert!(
+            ct.starts_with("# commento") && ct.trim_end().ends_with(TOML_END),
+            "{ct}"
+        );
+        // le due sezioni gestite in config.toml non si pestano i piedi
+        let r = ok(
+            "/api/disable",
+            json!({"target": "codex", "id": "pdf", "disabled": false}),
+        );
+        assert_eq!(r["diffCount"], 0, "{r}");
+        assert!(text(tmp.join(".codex/config.toml")).contains("[mcp_servers.web"));
+        // la CLI riscrive la voce aggiungendo i predefiniti: non è una modifica
+        let mut aj2 = aj.clone();
+        aj2["mcpServers"]["web"]["disabled"] = json!(false);
+        put(tmp.join(".gemini/config/mcp_config.json"), &aj2.to_string());
+        assert_eq!(ok("/api/state", json!({}))["diffCount"], 0);
+        // modifica esterna: segnalata, con i valori nascosti nel confronto
+        aj2["mcpServers"]["web"]["headers"]["Authorization"] = json!("Bearer segreto-3");
+        put(tmp.join(".gemini/config/mcp_config.json"), &aj2.to_string());
+        let r = ok("/api/sync", json!({}));
+        assert_eq!(states(&r, "antigravity"), ["mcp/web:modified"]);
+        let d = ok(
+            "/api/diff",
+            json!({"target": "antigravity", "kind": "mcp", "slug": "web"}),
+        );
+        assert!(!d.to_string().contains("segreto") && d[0]["before"] != d[0]["after"]);
+        ok(
+            "/api/adopt",
+            json!({"kind": "mcp", "target": "antigravity", "slug": "web"}),
+        );
+        assert!(text(tmp.join(".claude.json")).contains("segreto-3"));
+        // salvataggio senza riscrivere il valore: si conserva
+        ok(
+            "/api/item/save",
+            json!({"kind": "mcp", "slug": "web", "server": {"transport": "http", "url": "https://e.com/v2", "vars": [{"key": "Authorization", "value": ""}]}}),
+        );
+        let cj: Value = serde_json::from_str(&text(tmp.join(".claude.json"))).unwrap();
+        assert!(
+            cj["mcpServers"]["web"]["url"] == "https://e.com/v2"
+                && cj["mcpServers"]["web"]["headers"]["Authorization"] == "Bearer segreto-3"
+        );
+        // altro Mac: definizione senza valori -> non si scrive nulla di incompleto
+        fs::remove_file(&secrets).unwrap();
+        let r = ok("/api/sync", json!({}));
+        assert!(states(&r, "claudeAgent").contains(&"mcp/web:values".to_string()));
+        assert!(text(tmp.join(".claude.json")).contains("segreto-3"));
+        // i segreti non entrano nel repository
+        git_init("main").unwrap();
+        commit_all("t").unwrap();
+        let files = super::git(&["ls-files"]).unwrap();
+        assert!(files.contains("mcp.json") && files.contains("agents/rev.md"));
+        assert!(
+            !files.contains("secret") && !files.contains("local.json"),
+            "{files}"
+        );
+        // spegnimento: via solo le nostre voci
+        ok("/api/item/delete", json!({"kind": "mcp", "slug": "web"}));
+        ok(
+            "/api/item/toggle",
+            json!({"kind": "mcp", "slug": "mio", "enabled": false}),
+        );
+        let cj: Value = serde_json::from_str(&text(tmp.join(".claude.json"))).unwrap();
+        assert!(cj["mcpServers"].as_object().unwrap().is_empty() && cj["numStartups"] == 3);
+        let ct = text(tmp.join(".codex/config.toml"));
+        assert_eq!(ct, "# commento\nmodel = \"x\"\n\n[tui]\ntheme = \"dark\"\n");
+        assert!(!text(tmp.join(".config/opencode/opencode.json")).contains("mcp"));
+        // configurazione non valida: errore, file intatto
+        put(tmp.join(".codex/config.toml"), "= rotto");
+        put(secrets, r#"{"mio":{"TOKEN":"s"}}"#);
+        let r = ok(
+            "/api/item/toggle",
+            json!({"kind": "mcp", "slug": "mio", "enabled": true}),
+        );
+        assert_eq!(states(&r, "codex"), ["mcp/mio:error"]);
+        assert_eq!(text(tmp.join(".codex/config.toml")), "= rotto");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn end_to_end() {
+        let _t = TEST.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join(format!("unisontest-{}", now()));
         fs::create_dir_all(tmp.join(".claude/skills/preesistente")).unwrap();
         fs::write(
@@ -3386,11 +3990,16 @@ mod tests {
         let h = json!({"status": "healthy", "uptime_seconds": 5, "config": {"mode": "cache"}});
         let st = json!({"summary": {"api_requests": 3, "compression": {"requests_compressed": 2, "avg_compression_pct": 1.5}},
             "persistent_savings": {"lifetime": {"tokens_saved": 99}}});
-        let v = headroom_view(None, None, Some(&h), Some(&st));
+        let v = headroom::view(None, None, Some(&h), Some(&st));
         assert_eq!(v["installed"], false);
         assert_eq!(v["running"], true);
         assert_eq!(v["stats"]["lifetimeTokensSaved"], 99);
-        assert_eq!(headroom_view(None, None, None, None)["running"], false);
+        assert_eq!(v["stats"]["strategies"], json!([]));
+        let h = headroom::series(
+            &json!({"series": {"daily": [{"timestamp": "2026-01-01T00:00:00Z", "tokens_saved": 5, "total_input_tokens_delta": 9}]}}),
+        );
+        assert!(h["daily"][0]["input"] == 9 && h["hourly"] == json!([]));
+        assert_eq!(headroom::view(None, None, None, None)["running"], false);
         let _ = fs::remove_dir_all(&tmp);
     }
 }
