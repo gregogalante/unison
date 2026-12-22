@@ -1,25 +1,181 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Unison — one archive for skills, prompts, commands, subagents and MCP servers</title><meta name="description" content="Unison keeps skills, system prompts, commands, subagents and MCP servers of Claude Code, Antigravity, OpenCode and Codex aligned from one small macOS app.">
-<meta property="og:title" content="Unison — one archive for skills, prompts, commands, subagents and MCP servers"><meta property="og:description" content="Unison keeps skills, system prompts, commands, subagents and MCP servers of Claude Code, Antigravity, OpenCode and Codex aligned from one small macOS app.">
-<link rel="icon" href="icon.png"><link rel="alternate" hreflang="en" href="https://unison.gregoriogalante.com/"><link rel="alternate" hreflang="it" href="https://unison.gregoriogalante.com/it/">
-<link rel="stylesheet" href="styles.css"></head><body>
-<div class="wrap"><header class="top"><a class="brand" href="./"><img src="icon.png" alt="">unison</a><span class="sp"></span>
-<nav class="links"><a class="h" href="#features">Features</a><a class="h" href="#how">How it works</a><a class="h" href="#install">Install</a><a href="https://github.com/gregogalante/unison">GitHub</a><a class="lang" href="it/" hreflang="it">Italiano</a></nav></header>
-<main><div class="hero"><h1>One archive.<br>Every AI CLI in sync.</h1><p class="lead">Unison keeps skills, system prompts, commands, subagents and MCP servers of Claude Code, Antigravity, OpenCode and Codex aligned. Turn one on once and it appears everywhere; turn it off and it's gone everywhere.</p>
-<div class="btns"><a class="btn pri" href="#install">Download for macOS</a><a class="btn" href="#how">See how it works</a></div><p class="note">Free and open source · macOS 12+ · Apple silicon and Intel</p>
-<div class="shot"><img src="img/skills-en.png" alt="Unison skill archive" width="1240" height="820"></div></div></main></div>
-<section id="features"><div class="wrap"><h2>Everything in one place</h2><p class="sub">Stop copying skill folders and prompt files between tools by hand.</p><div class="grid three"><div class="card"><span class="n">01</span><h3>Skill archive</h3><p>Create and edit skills once. A switch deploys a skill to every connected provider — or removes it from all of them.</p></div><div class="card"><span class="n">02</span><h3>One system prompt</h3><p>Keep as many prompts as you like and activate exactly one. Unison writes it into a managed block and never touches the rest of your files.</p></div><div class="card"><span class="n">03</span><h3>Commands and subagents</h3><p>Write them once in Claude Code's format. Unison translates them for every tool that supports them.</p></div><div class="card"><span class="n">04</span><h3>MCP servers</h3><p>Configure a server once instead of in four different files. Tokens stay on your Mac.</p></div><div class="card"><span class="n">05</span><h3>Sync button</h3><p>Press Sync and every provider is aligned with the archive. Before you do, Unison shows precisely what differs.</p></div><div class="card"><span class="n">06</span><h3>Per-provider control</h3><p>See what each CLI really has, override the global choice, switch a skill off on a single provider, import or delete local skills.</p></div></div></div></section>
-<section class="alt" id="how"><div class="wrap">
-<div class="split" style="margin-bottom:56px"><div><h2>MCP servers, configured once</h2><p>Every CLI has its own file and its own format. Fill in one form and Unison writes the right entry in each of them.</p><ul><li>Local commands and HTTP servers, on or off for each provider</li><li>Import the servers you already have</li><li>Values of environment variables and headers never reach the Git backup</li></ul></div><div class="shot" style="margin:0"><img src="img/mcp-en.png" alt="Unison MCP servers" loading="lazy" width="1240" height="820"></div></div>
-<div class="split rev" style="margin-bottom:56px"><div><h2>Your edits are never lost</h2><p>If you, or an agent, change a skill directly inside a provider, Sync does not overwrite it. You see the difference and pick the version to keep.</p><ul><li>See exactly what changes before you sync</li><li>Bring the provider's version back to the archive with one click</li><li>Restore any backup from Settings</li></ul></div><div class="shot" style="margin:0"><img src="img/review-en.png" alt="Unison differences before sync" loading="lazy" width="1240" height="820"></div></div>
-<div class="split" style="margin-bottom:56px"><div><h2>Import skills from GitHub</h2><p>Paste a repository — or a folder inside one — pick the skills you want and import them. They arrive disabled, scripts are flagged, and you can edit every file.</p><ul><li>Works with private repositories your Mac can already access</li><li>Check for upstream updates later; local edits are backed up before anything is overwritten</li><li>Edit SKILL.md and any extra text file in the built-in editor</li></ul></div><div class="shot" style="margin:0"><img src="img/providers-en.png" alt="Unison provider view" loading="lazy" width="1240" height="820"></div></div>
-<div class="split rev"><div><h2>Back it all up to Git</h2><p>Connect a repository in Settings and every change to your archive is committed and pushed automatically. Restore it, or use the same archive on another Mac.</p><ul><li>Uses your Mac's own git authentication — Unison never stores credentials</li><li>Pull from, replace with, or overwrite the remote with clear confirmations</li><li>Replaced local data is always backed up first</li></ul></div><div class="shot" style="margin:0"><img src="img/settings-en.png" alt="Unison settings" loading="lazy" width="1240" height="820"></div></div></div></section>
-<section><div class="wrap"><h2>Careful with your files</h2><p class="sub">Unison only touches what it created, and always keeps a copy of what it changes.</p><div class="grid"><div class="card"><h3>Marked folders only</h3><p>Deployed skills carry a <code>.unison</code> marker. A skill of yours with the same name is reported as a conflict, never overwritten silently.</p></div><div class="card"><h3>Managed prompt block</h3><p>The system prompt lives between <code>UNISON:BEGIN</code> and <code>UNISON:END</code>. The rest of <code>CLAUDE.md</code>, <code>GEMINI.md</code>, <code>AGENTS.md</code> stays yours.</p></div><div class="card"><h3>Backups</h3><p>Anything modified or deleted outside the archive is copied to a <code>backups/</code> folder first.</p></div><div class="card"><h3>Local and private</h3><p>No accounts, no telemetry, no servers. The only network traffic is <code>git</code>, when you ask for it.</p></div></div>
-<h2 style="margin-top:56px;font-size:26px">Where Unison writes</h2><table><thead><tr><th>Provider</th><th>Skills</th><th>System prompt</th></tr></thead><tbody><tr><td>Claude Code</td><td><code>~/.claude/skills</code></td><td><code>~/.claude/CLAUDE.md</code></td></tr><tr><td>Antigravity</td><td><code>~/.gemini/config/skills</code></td><td><code>~/.gemini/GEMINI.md</code></td></tr><tr><td>OpenCode</td><td><code>~/.agents/skills</code></td><td><code>~/.config/opencode/AGENTS.md</code></td></tr><tr><td>Codex</td><td><code>~/.agents/skills</code></td><td><code>~/.codex/AGENTS.md</code></td></tr></tbody></table><p style="color:var(--mute)">Commands, subagents and MCP servers go in each tool's own folders and configuration files: see the <a href="https://github.com/gregogalante/unison#where-unison-writes">full list</a>.</p></div></section>
-<section class="alt" id="install"><div class="wrap"><h2>Download</h2><p class="sub">Pick the build for your Mac. <span id="dl-status"></span></p>
-<div class="dl" id="downloads"><a href="https://github.com/gregogalante/unison/releases/latest"><span>macOS</span><small>github.com/gregogalante/unison/releases</small></a></div>
-<h3 style="margin-top:36px">First launch on macOS</h3><p style="color:var(--mute)">The app is signed ad hoc, not notarized, so Gatekeeper warns the first time. Right-click the app and choose <b>Open</b>, or clear the quarantine flag:</p><pre><code>xattr -dr com.apple.quarantine /Applications/Unison.app</code></pre>
-<p style="color:var(--mute)">Prefer to build it yourself? See the <a href="https://github.com/gregogalante/unison#readme">README</a>.</p></div></section>
-<div class="wrap"><footer><span>© 2026 Unison</span><span>MIT licensed</span><span class="sp"></span><a href="https://github.com/gregogalante/unison">GitHub</a><a href="https://github.com/gregogalante/unison/releases">Releases</a></footer></div>
-<script src="site.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unison — one archive for skills, prompts, commands, subagents and MCP servers</title>
+  <meta name="description" content="Unison keeps skills, system prompts, commands, subagents and MCP servers of Claude Code, Antigravity, OpenCode and Codex aligned from one small macOS app.">
+  <meta property="og:title" content="Unison — one archive for skills, prompts, commands, subagents and MCP servers">
+  <meta property="og:description" content="Unison keeps skills, system prompts, commands, subagents and MCP servers of Claude Code, Antigravity, OpenCode and Codex aligned from one small macOS app.">
+  <link rel="icon" href="icon.png">
+  <link rel="alternate" hreflang="en" href="https://unison.gregoriogalante.com/">
+  <link rel="alternate" hreflang="it" href="https://unison.gregoriogalante.com/it/">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><img src="icon.png" alt="" width="32" height="32">Unison</a>
+    <nav>
+      <a class="quiet-link" href="#features">Features</a>
+      <a class="quiet-link" href="#how">How it works</a>
+      <a class="quiet-link" href="#faq">FAQ</a>
+      <a class="quiet-link" href="https://github.com/gregogalante/unison">GitHub</a>
+      <a class="quiet-link lang" href="it/" hreflang="it">Italiano</a>
+      <a class="button primary small" href="#downloads">Download free</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <p class="eyebrow"><span class="local-dot"></span>Free and open source</p>
+        <h1>One archive. <em>Every AI CLI in sync.</em></h1>
+        <p class="lead">Unison keeps skills, system prompts, commands, subagents and MCP servers of Claude Code, Antigravity, OpenCode and Codex aligned. Turn one on once and it appears everywhere; turn it off and it's gone everywhere.</p>
+        <div class="cta">
+          <a id="primary-download" class="button primary" href="https://github.com/gregogalante/unison/releases/latest">Download free for macOS</a>
+          <a class="button" href="#how">See how it works</a>
+        </div>
+        <p id="release-note" class="note">macOS 12+ · Apple Silicon and Intel</p>
+      </div>
+
+      <img class="shot" src="img/skills-en.png" width="1240" height="820" alt="Unison skill archive">
+    </section>
+
+    <ul class="proof">
+      <li><strong>€0</strong>No plans, no paywall</li>
+      <li><strong>100% local</strong>No account, no telemetry</li>
+      <li><strong>4 CLIs</strong>Claude Code, Antigravity, OpenCode, Codex</li>
+      <li><strong>EN · IT</strong>English and Italian</li>
+    </ul>
+
+    <section id="features" class="band">
+      <h2>Everything in one place</h2>
+      <p class="sub">Stop copying skill folders and prompt files between tools by hand.</p>
+      <div class="features">
+        <article>
+          <h3>Skill archive</h3>
+          <p>Create and edit skills once. A switch deploys a skill to every connected provider — or removes it from all of them.</p>
+        </article>
+        <article>
+          <h3>One system prompt</h3>
+          <p>Keep as many prompts as you like and activate exactly one. Unison writes it into a managed block and never touches the rest of your files.</p>
+        </article>
+        <article>
+          <h3>Commands and subagents</h3>
+          <p>Write them once in Claude Code's format. Unison translates them for every tool that supports them.</p>
+        </article>
+        <article>
+          <h3>MCP servers</h3>
+          <p>Configure a server once instead of in four different files. Tokens stay on your Mac.</p>
+        </article>
+        <article>
+          <h3>Sync button</h3>
+          <p>Press Sync and every provider is aligned with the archive. Before you do, Unison shows precisely what differs.</p>
+        </article>
+        <article>
+          <h3>Per-provider control</h3>
+          <p>See what each CLI really has, override the global choice, switch a skill off on a single provider, import or delete local skills.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="band showcase">
+      <div class="split">
+        <div>
+          <h2>MCP servers, configured once</h2>
+          <p>Every CLI has its own file and its own format. Fill in one form and Unison writes the right entry in each of them.</p>
+          <ul>
+            <li>Local commands and HTTP servers, on or off for each provider</li>
+            <li>Import the servers you already have</li>
+            <li>Values of environment variables and headers never reach the Git backup</li>
+          </ul>
+        </div>
+        <img class="shot" src="img/mcp-en.png" width="1240" height="820" loading="lazy" alt="Unison MCP servers">
+      </div>
+      <div class="split">
+        <div>
+          <h2>Your edits are never lost</h2>
+          <p>If you, or an agent, change a skill directly inside a provider, Sync does not overwrite it. You see the difference and pick the version to keep.</p>
+          <ul>
+            <li>See exactly what changes before you sync</li>
+            <li>Bring the provider's version back to the archive with one click</li>
+            <li>Restore any backup from Settings</li>
+          </ul>
+        </div>
+        <img class="shot" src="img/review-en.png" width="1240" height="820" loading="lazy" alt="Unison differences before sync">
+      </div>
+      <div class="split">
+        <div>
+          <h2>Import skills from GitHub</h2>
+          <p>Paste a repository — or a folder inside one — pick the skills you want and import them. They arrive disabled, scripts are flagged, and you can edit every file.</p>
+          <ul>
+            <li>Works with private repositories your Mac can already access</li>
+            <li>Check for upstream updates later; local edits are backed up before anything is overwritten</li>
+            <li>Edit SKILL.md and any extra text file in the built-in editor</li>
+          </ul>
+        </div>
+        <img class="shot" src="img/providers-en.png" width="1240" height="820" loading="lazy" alt="Unison provider view">
+      </div>
+      <div class="split">
+        <div>
+          <h2>Back it all up to Git</h2>
+          <p>Connect a repository in Settings and every change to your archive is committed and pushed automatically. Restore it, or use the same archive on another Mac.</p>
+          <ul>
+            <li>Uses your Mac's own git authentication — Unison never stores credentials</li>
+            <li>Pull from, replace with, or overwrite the remote with clear confirmations</li>
+            <li>Replaced local data is always backed up first</li>
+          </ul>
+        </div>
+        <img class="shot" src="img/settings-en.png" width="1240" height="820" loading="lazy" alt="Unison settings">
+      </div>
+    </section>
+
+    <section id="how" class="band">
+      <h2>In sync in three steps</h2>
+      <ol class="steps">
+        <li><h3>Bring in what you have</h3><p>Unison finds the CLIs on your Mac. Import their skills, or paste a GitHub repository.</p></li>
+        <li><h3>Switch on what you want</h3><p>One switch deploys a skill to every connected provider. Override it on a single one when you need to.</p></li>
+        <li><h3>Press Sync</h3><p>See what differs, then align everything. Copies edited inside a provider wait for your choice.</p></li>
+      </ol>
+    </section>
+
+    <section id="faq" class="band faq">
+      <h2>Questions, answered</h2>
+      <details><summary>Is it really free?</summary><p>Yes. Unison is open source under the MIT License, with no paid tier.</p></details>
+      <details><summary>Will it overwrite my own files?</summary><p>No. Deployed skills carry a <code>.unison</code> marker: a skill of yours with the same name is reported as a conflict, never overwritten silently. The system prompt lives between <code>UNISON:BEGIN</code> and <code>UNISON:END</code>; the rest of <code>CLAUDE.md</code>, <code>GEMINI.md</code> and <code>AGENTS.md</code> stays yours.</p></details>
+      <details><summary>Can I undo a change?</summary><p>Yes. Anything modified or deleted outside the archive is copied to a <code>backups/</code> folder first, and you can restore it from Settings.</p></details>
+      <details><summary>Does anything leave my Mac?</summary><p>No accounts, no telemetry, no servers. The only network traffic is <code>git</code>, when you ask for it.</p></details>
+      <details><summary>Where does Unison write?</summary><div class="table"><table><thead><tr><th>Provider</th><th>Skills</th><th>System prompt</th></tr></thead><tbody><tr><td>Claude Code</td><td><code>~/.claude/skills</code></td><td><code>~/.claude/CLAUDE.md</code></td></tr><tr><td>Antigravity</td><td><code>~/.gemini/config/skills</code></td><td><code>~/.gemini/GEMINI.md</code></td></tr><tr><td>OpenCode</td><td><code>~/.agents/skills</code></td><td><code>~/.config/opencode/AGENTS.md</code></td></tr><tr><td>Codex</td><td><code>~/.agents/skills</code></td><td><code>~/.codex/AGENTS.md</code></td></tr></tbody></table></div><p>Commands, subagents and MCP servers go in each tool’s own folders and configuration files: see the <a href="https://github.com/gregogalante/unison#where-unison-writes">full list</a>.</p></details>
+    </section>
+
+    <section id="downloads" class="downloads">
+      <h2>Get Unison. It’s free.</h2>
+      <p class="note">Latest release: <a id="release-link" href="https://github.com/gregogalante/unison/releases/latest">see GitHub Releases</a></p>
+      <ul>
+        <li><span>macOS · Apple Silicon</span><a data-asset="_arm64.dmg" href="https://github.com/gregogalante/unison/releases/latest">.dmg</a></li>
+        <li><span>macOS · Intel</span><a data-asset="_x64.dmg" href="https://github.com/gregogalante/unison/releases/latest">.dmg</a></li>
+      </ul>
+      <p class="note">Prefer to build it yourself? See the <a href="https://github.com/gregogalante/unison#development">README</a>.</p>
+    </section>
+
+    <section id="macos" class="macos">
+      <h2>Opening Unison on macOS</h2>
+      <p>The app is signed ad hoc, not notarized by Apple, so Gatekeeper warns the first time. Drag Unison to Applications, then allow it once:</p>
+      <ol>
+        <li>Right-click the app and choose <strong>Open</strong>.</li>
+        <li>Or run in Terminal: <code>xattr -dr com.apple.quarantine /Applications/Unison.app</code></li>
+      </ol>
+      <p>Later launches open normally.</p>
+    </section>
+  </main>
+
+  <footer>
+    <span>MIT License</span>
+    <span>© 2026 Unison</span>
+    <a href="https://github.com/gregogalante/unison#readme">Documentation</a>
+    <a href="https://github.com/gregogalante/unison/releases">Release history</a>
+  </footer>
+
+  <script src="site.js"></script>
+</body>
+</html>
