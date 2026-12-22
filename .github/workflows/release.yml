@@ -57,7 +57,12 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: cargo tauri build --ci --target ${{ matrix.target }} --bundles app,dmg -- --locked
+        run: |
+          # Missing secrets arrive as empty strings, which Tauri treats as real credentials.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!v}" ] || unset "$v"
+          done
+          cargo tauri build --ci --target ${{ matrix.target }} --bundles app,dmg -- --locked
       - name: Collect
         run: |
           mkdir -p out

@@ -4,7 +4,7 @@
 
 Unison is a small macOS app (Tauri) that keeps the **skills** and the **system prompt** of your AI command-line tools aligned: Claude Code, Antigravity, OpenCode and Codex. You keep a single archive, flip a switch, and Unison writes — or removes — the right files in each provider's own folders.
 
-English · [Italiano](README.it.md) · [Website](https://gregogalante.github.io/unison/)
+English · [Italiano](README.it.md) · [Website](https://unison.gregoriogalante.com/)
 
 ## Features
 
