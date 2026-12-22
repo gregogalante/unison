@@ -3,7 +3,10 @@ name: Tests
 on:
   push:
     branches: [main]
+    # Website and docs changes do not affect the app.
+    paths-ignore: &non-app ["site/**", "docs/**", "**.md", "LICENSE", ".github/workflows/pages.yml"]
   pull_request:
+    paths-ignore: *non-app
 
 jobs:
   test:
